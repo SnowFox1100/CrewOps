@@ -1,0 +1,29 @@
+ // Keep the contact points, service targets and visual main legs together.
+ var layout17=method("PlaneLayout",".cctor");
+ foreach(int at17 in new[]{0x5eb,0x606}){
+  var z17=layout17.Body.Instructions.Single(i=>i.Offset==at17);
+  if(z17.OpCode!=OpCodes.Ldc_R4 || (float)z17.Operand!=2.6f)throw new Exception("Main gear");
+  z17.Operand=1.5f;
+ }
+ var kit17=method("ServiceDirector","OnStartServer");
+ var begin17=kit17.Body.Instructions.First();
+ kit17.InsertBefore(begin17,kit17.Create(OpCodes.Ldarg_0));
+ add(kit17,begin17,"SingleBook");
+ var look17=method("PlayerLook","Update");
+ var set17=look17.Body.Instructions.Single(i=>i.Offset==0xbe7);
+ if(((MethodReference)set17.Operand).Name!="set_localRotation"||look17.Body.Variables[46].VariableType.Name!="Transform")throw new Exception("camera rig");
+ var after17=set17.Next;
+ look17.InsertBefore(after17,look17.Create(OpCodes.Ldloc,look17.Body.Variables[46]));
+ add(look17,after17,"LevelCamera");
+ var avatar17=method("PlayerAvatar","LateUpdate");
+ var root17=avatar17.Body.Method.DeclaringType.Fields.Single(f=>f.Name=="rigRoot");
+ var before17=avatar17.Body.Instructions.First();
+ avatar17.InsertBefore(before17,avatar17.Create(OpCodes.Ldarg_0));
+ avatar17.InsertBefore(before17,avatar17.Create(OpCodes.Ldfld,root17));
+ add(avatar17,before17,"RestoreAvatar");
+ var record17=avatar17.Body.Instructions.Single(i=>i.Offset==0x2aa);
+ if(((MethodReference)record17.Operand).Name!="RecordDrawnRoot" || avatar17.Body.Variables[0].VariableType.Name!="PlayerNet")throw new Exception("avatar root");
+ avatar17.InsertBefore(record17,avatar17.Create(OpCodes.Ldarg_0));
+ avatar17.InsertBefore(record17,avatar17.Create(OpCodes.Ldfld,root17));
+ avatar17.InsertBefore(record17,avatar17.Create(OpCodes.Ldloc_0));
+ add(avatar17,record17,"LevelAvatar");
