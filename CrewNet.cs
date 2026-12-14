@@ -55,6 +55,7 @@ public static partial class CrewOps {
    technician=user;
    svc.work=(byte)(svc.work==id?0:id);
   }else if(AtControls(user)){
+   if(id>=31&&id<=34)EngineKeyAction(user,id);
    if(id==25&&Avionics)armed=!armed;
    if(id>=26&&id<=28)trim=id==27?0:Mathf.Clamp(trim+(id-27)*.02f,-.2f,.2f);
    if(id==29)fine=!fine;

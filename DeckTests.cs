@@ -23,10 +23,32 @@ class DeckTests {
    float t=j/100f;
    Check(Math.Abs(DeckRules.StairsY(t)+DeckRules.Lift-DeckRules.StairScale*1.8f*t)<.0001f);
   }
-  Check(DeckRules.Extension(0)==1);
-  Check(Math.Abs(DeckRules.Extension(1)*1.77875f-2.44f)<.001f);
+  Check(DeckRules.SlideStep(0,true,false,2)==0);
+  float phase=DeckRules.SlideStep(0,true,true,.475f);
+  Check(Math.Abs(phase-.5f)<.001f);
+  Check(DeckRules.SlideStep(phase,false,true,.2f)<phase);
+  Check(DeckRules.SlideStep(phase,true,true,1)==1);
+  Check(DeckRules.SlideStep(1,false,true,.71f)==0);
+  Check(DeckRules.SlideStep(1,true,false,.01f)==0);
+  double slope=20.6*Math.PI/180;
+  Check(DeckRules.SlideLength>1.8 && DeckRules.SlideLength<2);
+  Check(Math.Abs((4.8+DeckRules.SlideLength)*Math.Sin(slope)+.066*Math.Cos(slope)-2.44)<.001);
+  Console.WriteLine("Ramp sequencing, reversal and ground contact OK");
   Check(Math.Abs(DeckRules.StairsY(0)+.64f)<.001f);
   Check(Math.Abs(DeckRules.StairsY(1)-1.8f)<.001f);
+  Check(DeckRules.FridgeBlocked(true,true));
+  Check(!DeckRules.FridgeBlocked(true,false));
+  Check(!DeckRules.FridgeBlocked(false,true));
+  Check(DeckRules.SeatYaw(90,true)==155 && DeckRules.SeatYaw(90,false)==90);
+  Check(DeckRules.SeatYaw(165,true)==165);
+  for(int engine=0;engine<2;engine++)foreach(bool stop in new[]{true,false}){
+   byte id=DeckRules.KeyCommand(engine,stop);
+   Check(id>=31 && id<=34 && DeckRules.KeyEngine(id)==engine && DeckRules.KeyStop(id)==stop);
+  }
+  Console.WriteLine("Fridge interlock and individual engine commands OK");
+  Check(DeckRules.CameraSpeed(4,120)==5 && DeckRules.CameraSpeed(5,-1)==4);
+  Check(DeckRules.CameraSpeed(4,0)==4 && DeckRules.CameraSpeed(.25f,-120)==.25f && DeckRules.CameraSpeed(60,1)==60);
+  Console.WriteLine("Free camera speed and limits OK");
   Check(DeckRules.DefaultLights==7);
   Check(DeckRules.CanReachDeck(true,false,0,0));
   Check(DeckRules.CanReachDeck(false,true,15.2f,3.55f));

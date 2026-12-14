@@ -5,7 +5,7 @@ using Mayday.Flight;
 using T=Mayday.PlaneTelemetry;
 public static partial class CrewOps{
  static bool Avionics=>T.BatteryOn && (!NavScreenFault.Instance || !NavScreenFault.Instance.Broken);
- static Transform selector,brake,red,gearPlate,parkPlate;
+ static Transform selector,brake,gearPlate,parkPlate;
  static Transform[] lenses=new Transform[4];
  static void Ledge(int side){
   var obj=Box(housing,Vector3.zero,Vector3.one,metal);
@@ -68,9 +68,7 @@ public static partial class CrewOps{
   Box(brake,new Vector3(0,0,.039f),new Vector3(.019f,.019f,.088f),Color.gray);
   Box(brake,Vector3.zero,new Vector3(.133f,.074f,.028f),new Color(.19f,.21f,.23f));
   Mark(brake,"ТОРМОЗ",.122f,.026f).transform.localPosition=new Vector3(0,0,-.016f);
-  red=Box(parkPlate,new Vector3(.072f,0,-.018f),new Vector3(.053f,.02f,.053f),Color.red,PrimitiveType.Cylinder);
-  red.localRotation=Quaternion.Euler(90,0,0);
-  var glow=red.gameObject.AddComponent<Light>();glow.type=LightType.Point;glow.range=.18f;glow.intensity=.25f;glow.color=Color.red;
+  MountBrakeLight();
   foreach(var t in panel.transform.root.GetComponentsInChildren<Transform>(true)){
    var n=t.name;
    if(n=="ManualPocket_R"){RemoveRightHolder(t);continue;}
@@ -128,7 +126,7 @@ public static partial class CrewOps{
   bool down=T.GearDownCommand,on=T.ParkingBrake;
   selector.localPosition=new Vector3(-.04f,down?-.073f:.073f,0);
   brake.localPosition=new Vector3(-.04f,0,on?-.081f:-.026f);
-  red.gameObject.SetActive(on);
+  ShowBrakeLight(on);
   gearState.text=!T.BatteryOn?"":T.GearPosition>.97f?"ШАССИ  ВЫП":T.GearPosition<.03f?"ШАССИ  УБР":"ШАССИ  ХОД";
   gearState.color=T.GearPosition>.97f?Color.green:T.GearPosition<.03f?Color.white:goldInk;
   parkState.text=!T.BatteryOn?"":on?"СТОЯН. ТОРМОЗ":T.Braking?"ТОРМОЖЕНИЕ":"ТОРМОЗ  ОТП";

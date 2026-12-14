@@ -122,8 +122,7 @@ public static partial class CrewOps{
    if(id>=2&&id<=5)MoveControl(sw.transform,deck,(id-3.5f)*.082f,-.148f,"МАСТЕР "+(id-1),.081f);
    else MoveControl(sw.transform,upper,id==0?-.132f:-.057f,-.233f,id==0?"ЩЁТКИ":"СВЕТ",.074f);
   }
-  foreach(var key in UnityEngine.Object.FindObjectsByType<IgnitionKey>(FindObjectsSortMode.None))
-   if(key.name=="IgnitionSwitch")MoveControl(key.transform,upper,.125f,-.233f,"ЗАПУСК",.084f);
+  MountKeys();
   var front=Node(housing,"Автопилот",Vector3.zero);
   front.position=new Vector3(-.507f,3.676f,16.625f);front.rotation=Quaternion.identity;
   Box(front,Vector3.zero,new Vector3(.416f,.157f,.094f),metal);
@@ -138,7 +137,10 @@ public static partial class CrewOps{
     var aim=ctrl.GetComponent<BoxCollider>();
     if(aim){aim.center=new Vector3(0,0,.03f);aim.size=new Vector3(.135f,.16f,.12f);}
    }
-   if(ctrl.name=="BeltButton")MoveControl(ctrl.transform,upper,.033f,-.233f,"РЕМНИ",.083f);
+   if(ctrl.name=="BeltButton"){
+    MoveControl(ctrl.transform,upper,.011f,-.229f,"РЕМНИ",.062f);
+    ctrl.transform.localScale=Vector3.one*(.56f/ctrl.transform.parent.lossyScale.x);
+   }
   }
   StockPanel(front);
   if(panel.buttons!=null)foreach(var b in panel.buttons)if(b!=null && b.t && (b.t.name=="ApButton"||b.t.name=="BeltButton"))b.restPos=b.t.localPosition;
@@ -172,6 +174,7 @@ public static partial class CrewOps{
     if(GameInput.InteractDown)Request((byte)(20+i));
    }
   }
+  UpdateKeys(view,accessible);
   Update11(view,accessible);
  }
 }

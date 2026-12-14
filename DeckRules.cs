@@ -15,12 +15,26 @@ public static class DeckRules {
  public static bool CanReachDeck(bool pilot,bool inside,float z,float y){
   return pilot || (inside && z>14.03f && y>2.2f && y<5.12f);
  }
+ public static float CameraSpeed(float speed,float scroll){
+  return (float)Math.Max(.25,Math.Min(60,speed*Math.Pow(1.25,Math.Sign(scroll))));
+ }
+ public static float SeatYaw(float original,bool pilot){return pilot?Math.Max(155f,original):original;}
+ public static bool FridgeBlocked(bool opening,bool cockpitOpen){
+  return opening && cockpitOpen;
+ }
+ public static byte KeyCommand(int engine,bool stop){return (byte)(31+engine+(stop?2:0));}
+ public static int KeyEngine(byte command){return (command-31)%2;}
+ public static bool KeyStop(byte command){return command>=33;}
  public static bool HoseHeld(bool held,uint holder,uint user){
   return held && holder!=0 && holder==user;
  }
  public static byte TrimCode(float trim){return (byte)Math.Max(0,Math.Min(20,10+(int)Math.Round(trim*50)));}
  public static float TrimValue(byte code){return (Math.Min(20,(int)code)-10)*.02f;}
  public static float StairsY(float progress){return (Floor+Lift)*progress-Lift;}
- // Lowest point of Door_Ramp measured relative to its hinge at full swing.
- public static float Extension(float amount){return 1+amount*((Floor+Lift)/1.77875f-1);}
+ public const float LeafLength=4.8f, SlideDrop=.018f, TipDepth=.048f;
+ public static readonly float SlideLength=(float)((Floor+Lift-(SlideDrop+TipDepth)*Math.Cos(20.6*Math.PI/180))/Math.Sin(20.6*Math.PI/180)-LeafLength);
+ public static float SlideStep(float phase,bool open,bool settled,float dt){
+  if(!settled)return 0;
+  return Math.Min(1f,Math.Max(0f,phase+Math.Max(0f,dt)*(open?1f/.95f:-1f/.7f)));
+ }
 }

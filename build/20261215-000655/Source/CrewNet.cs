@@ -1,0 +1,93 @@
+using Mirror;
+using Mayday;
+using Mayday.Flight;
+using UnityEngine;
+using System.Collections.Generic;
+public static partial class CrewOps {
+ public struct Action10:NetworkMessage{public byte id;}
+ public struct State10:NetworkMessage{public byte day,water,waste,hyd,mode,speed,work;public byte latch,lamps,settings,pitchTrim;public double music;}
+ static HashSet<NetworkConnectionToClient> listeners=new HashSet<NetworkConnectionToClient>();
+ static bool linked;
+ static float refreshState,nextHello,lastState;
+ static bool boundServer,boundClient;
+ static void SyncCrew(){
+  if(boundServer!=NetworkServer.active||boundClient!=NetworkClient.active)BindNetwork();
+  if(NetworkServer.active)return;
+  if(!NetworkClient.ready||!PlayerNet.Local){linked=false;nextHello=0;return;}
+  float now=Time.unscaledTime;
+  if(linked&&now-lastState<4)return;
+  linked=false;
+  if(now<nextHello)return;
+  BindNetwork();
+  nextHello=now+2;
+  Request(0);
+ }
+ static void BindNetwork(){
+  boundClient=NetworkClient.active;linked=boundServer=NetworkServer.active;nextHello=refreshState=0;
+  listeners.Clear();
+  Writer<Action10>.write=(w,v)=>w.WriteByte(v.id);
+  Reader<Action10>.read=r=>new Action10{id=r.ReadByte()};
+  Writer<State10>.write=(w,v)=>{w.WriteByte(v.water);w.WriteByte(v.waste);w.WriteByte(v.hyd);w.WriteByte(v.mode);w.WriteByte(v.speed);w.WriteByte(v.work);w.WriteByte(v.latch);w.WriteByte(v.lamps);w.WriteDouble(v.music);w.WriteByte(v.day);w.WriteByte(v.settings);w.WriteByte(v.pitchTrim);};
+  Reader<State10>.read=r=>new State10{water=r.ReadByte(),waste=r.ReadByte(),hyd=r.ReadByte(),mode=r.ReadByte(),speed=r.ReadByte(),work=r.ReadByte(),latch=r.ReadByte(),lamps=r.ReadByte(),music=r.ReadDouble(),day=r.ReadByte(),settings=r.ReadByte(),pitchTrim=r.ReadByte()};
+  if(NetworkServer.active)NetworkServer.ReplaceHandler<Action10>((c,v)=>{
+   if(!c.identity||!aircraft)return;
+   listeners.Add(c);ApplyAction(c.identity.GetComponent<PlayerNet>(),v.id);
+  },true);
+  if(NetworkClient.active)NetworkClient.ReplaceHandler<State10>(v=>{
+   if(NetworkServer.active||v.mode>3||v.speed>2||v.work>3)return;
+   if(seenDay!=v.day){seenDay=v.day;ResetLocalDeck();}
+   armed=(v.settings&1)!=0;fine=(v.settings&2)!=0;realism=(v.settings>>2)&1;
+   trim=DeckRules.TrimValue(v.pitchTrim);
+   lastState=Time.unscaledTime;linked=true;lights=v.lamps;locked=v.latch==1;started=v.music;
+   svc.water=v.water;svc.waste=v.waste;svc.hyd=v.hyd;svc.mode=v.mode;svc.spoiler=v.speed;svc.work=v.work;
+  },true);
+ }
+ static void Request(byte id){
+  if(NetworkServer.active)ApplyAction(PlayerNet.Local,id);
+  else if(NetworkClient.ready && PlayerNet.Local)NetworkClient.Send(new Action10{id=id});
+ }
+ static void ApplyAction(PlayerNet user,byte id){
+  if(!user||!aircraft||PlaneTelemetry.Crashed)return;
+  if(id==8 && AtControls(user) && musicKey && DeckRules.MusicInReach(Vector3.Distance(user.EyePosition,musicKey.position)))started=started>0?0:System.Math.Max(.001,NetworkTime.time);
+  else if(id==9||id==10)DoorAction(user,id);
+  else if(id>=1&&id<=3){
+   if(!Parked()||!NearPorts(user)||!HasHose(user))return;
+   technician=user;
+   svc.work=(byte)(svc.work==id?0:id);
+  }else if(AtControls(user)){
+   if(id>=31&&id<=34)EngineKeyAction(user,id);
+   if(id==25&&Avionics)armed=!armed;
+   if(id>=26&&id<=28)trim=id==27?0:Mathf.Clamp(trim+(id-27)*.02f,-.2f,.2f);
+   if(id==29)fine=!fine;
+   if(id==30)realism=1-realism;
+   if(id>=20&&id<=24)lights^=(byte)(1<<(id-20));
+   if(id==11)svc.mode=(byte)((svc.mode+3)%4);
+   if(id==12)svc.spoiler=(byte)((svc.spoiler+2)%3);
+   if(id==14||id==15)aircraft.ServerControl(id==14?CockpitControlId.GearLever:CockpitControlId.ParkBrake,user,false,user.EyePosition);
+   if(id==13)aircraft.ServerSetSeatbelt(user,!PlaneTelemetry.SeatbeltSign,user.EyePosition);
+
+   if(id==6 && PASystem.Instance){
+    PAHandset best=null;float range=7;
+    foreach(var phone in UnityEngine.Object.FindObjectsByType<PAHandset>(FindObjectsSortMode.None)){
+     float d=Vector3.Distance(phone.transform.position,user.EyePosition);
+     if(d<range){best=phone;range=d;}
+    }
+    if(best)PASystem.Instance.ServerToggle(user,best.station);
+   }
+
+   if(id==4)svc.mode=(byte)((svc.mode+1)%4);
+   if(id==5)svc.spoiler=(byte)((svc.spoiler+1)%3);
+  }
+  refreshState=0;
+ }
+ static void Broadcast(){
+  if(Time.unscaledTime<refreshState)return;
+  refreshState=Time.unscaledTime+.12f;
+  listeners.RemoveWhere(c=>!c.isReady||!c.identity);
+  foreach(var c in listeners)if(c.isReady&&c.identity)c.Send(new State10{day=daySerial,settings=(byte)((armed?1:0)|(fine?2:0)|(realism<<2)),pitchTrim=DeckRules.TrimCode(trim),water=(byte)svc.water,waste=(byte)svc.waste,hyd=(byte)svc.hyd,work=svc.work,lamps=lights,latch=(byte)(locked?1:0),music=started,mode=svc.mode,speed=svc.spoiler});
+ }
+}
+
+
+
+

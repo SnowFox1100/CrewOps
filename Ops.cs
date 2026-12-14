@@ -24,7 +24,8 @@ public static partial class CrewOps {
  }
  public static void Tick(){
   try{
-   if(!running){running=true;Debug.Log("[CrewOps] 0.18 active");}
+   if(!running){running=true;Debug.Log("[CrewOps] 0.22 active");}
+   UpdateFreecam();
    if(visible!=MenuUp){
     visible=MenuUp;map=visible;drawn=false;
     Debug.Log("[CrewOps] tablet="+TabPanel.TabletUp+" panel="+TabPanel.IsOpen);
@@ -136,13 +137,14 @@ public static partial class CrewOps {
  static void L(int y,string label){GUI.Label(new Rect(14,y,488,44),label);}
  public static void Draw(){
   var w=WorldManager.Instance;if(!w)return;
-  PilotHelp();
+  if(!freecam)PilotHelp();
   if(!MenuUp)return;
   if(!drawn){drawn=true;Debug.Log("[CrewOps] drawing panel");}
   int depth=0;
   GUI.depth=-100;
   int left=Math.Max(0,Screen.width-526);
-  if(GUI.Button(new Rect(Screen.width-164,8,150,34),map?"CREW OPS 0.18  ×":"CREW OPS 0.18  +",GUI.skin.button))map=!map;
+  if(GUI.Button(new Rect(Screen.width-164,8,150,34),map?"CREW OPS 0.22  ×":"CREW OPS 0.22  +",GUI.skin.button))map=!map;
+  if(PlayerNet.Local && GUI.Button(new Rect(Screen.width-399,8,226,34),freecam||cameraQueued?"F9   Вернуться к игроку":"F9   Свободная камера",GUI.skin.button))ToggleFreecam();
   if(!map){GUI.depth=depth;return;}
   GUI.BeginGroup(new Rect(left,46,514,390),new GUIContent(),GUI.skin.box);
   try{
@@ -158,7 +160,7 @@ public static partial class CrewOps {
     Check(220,"Дверь и рампа закрыты",!PlaneTelemetry.MainDoorOpen&&!PlaneTelemetry.RampOpen);
     Check(252,"Табло ремней включено",PlaneTelemetry.SeatbeltSign);
     Check(284,"Триммер в нейтрали",Math.Abs(trim)<.001f);
-    if(!linked){if(B(14,330,460,"Запросить данные у хоста Crew Ops 0.18"))Request(0);}
+    if(!linked){if(B(14,330,460,"Запросить данные у хоста Crew Ops 0.22"))Request(0);}
     else{
     L(320,"Вода "+svc.water.ToString("0")+"%    Отходы "+svc.waste.ToString("0")+"%    Гидравлика "+svc.hyd.ToString("0")+"%");
     L(350,"Закрылки "+modes[svc.mode]+"    Щитки "+(svc.spoiler*50)+"%    "+(svc.work==0?"":"Обслуживание"));}   }else if(page==1)Chart(w);
@@ -289,17 +291,3 @@ public static partial class CrewOps {
  }
  static void Start(Mission m,int n,int k){task=new Flight(m,1,n,k);departed=done=false;}
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-

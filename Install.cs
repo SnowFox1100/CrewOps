@@ -95,13 +95,15 @@ class Install {
  anim.InsertBefore(pose,anim.Create(OpCodes.Ldarg_0));
  anim.InsertBefore(pose,anim.Create(OpCodes.Ldloc_0));
  add(anim,pose,"Extend");
- var splash=method("LyngoSplash","Update");
- var finish=splash.Body.Instructions.Single(i=>i.Offset==0xf9);
- var group=splash.Body.Method.DeclaringType.Fields.Single(f=>f.Name=="rootGroup");
- splash.InsertBefore(finish,splash.Create(OpCodes.Ldarg_0));
- splash.InsertBefore(finish,splash.Create(OpCodes.Ldfld,group));
- add(splash,finish,"Logo");
- splash.InsertBefore(finish,splash.Create(OpCodes.Brtrue,splash.Body.Instructions.Last())); var bump=method("JuiceBumps","WatchEvents");
+ // Preserve the game's own splash. PhotoMode already saves and restores the camera.
+ var photo=method("PhotoMode","Apply");
+ var photoEnd=photo.Body.Instructions.Last();
+ if(((MethodReference)photoEnd.Previous.Operand).Name!="set_nearClipPlane")throw new Exception("PhotoMode.Apply");
+ photo.InsertBefore(photoEnd,photo.Create(OpCodes.Ldloc_0));
+ add(photo,photoEnd,"ApplyFreecam");
+ var blocked=method("GameInput","get_Blocked");
+ add(blocked,blocked.Body.Instructions.Last(),"CameraBlocksInput");
+ var bump=method("JuiceBumps","WatchEvents");
  var at=bump.Body.Instructions.Single(i=>i.Offset==0x11d);
  if(((MethodReference)at.Next.Operand).Name!="PlaneEvent")throw new Exception("touchdown");
  add(bump,at,"Touch");
@@ -109,6 +111,31 @@ class Install {
  var last=doors.Body.Instructions.Last();
  doors.InsertBefore(last,doors.Create(OpCodes.Ldarg_0));
  add(doors,last,"FitDoor");
+ // One server-side interlock covers player actions and forced openings.
+ var syncDoor=method("DoorSystem","set_Networkopen");
+ var doorEnd=syncDoor.Body.Instructions.Last();
+ syncDoor.InsertBefore(doorEnd,syncDoor.Create(OpCodes.Ldarg_0));
+ add(syncDoor,doorEnd,"CheckGalley");
+ var fridgeDoor=method("FridgeStation","ServerSetOpen");
+ var fridgeStart=fridgeDoor.Body.Instructions.First();
+ fridgeDoor.InsertBefore(fridgeStart,fridgeDoor.Create(OpCodes.Ldarg_2));
+ add(fridgeDoor,fridgeStart,"BlockFridge");
+ fridgeDoor.InsertBefore(fridgeStart,fridgeDoor.Create(OpCodes.Brfalse,fridgeStart));
+ fridgeDoor.InsertBefore(fridgeStart,fridgeDoor.Create(OpCodes.Ret));
+ var sidePick=method("DoorSystem","ServerCockpitPickSide");
+ var inward=sidePick.Body.Instructions.Single(i=>i.Offset==0x80);
+ if(inward.OpCode!=OpCodes.Clt)throw new Exception("cockpit swing");
+ // Discard the result of the position test before storing the direction.
+ sidePick.InsertAfter(inward,sidePick.Create(OpCodes.Ldc_I4_0));
+ sidePick.InsertAfter(inward,sidePick.Create(OpCodes.Pop));
+ var ramp=method("DoorSystem","AnimateRamp");
+ var startRamp=ramp.Body.Instructions.First();
+ ramp.InsertBefore(startRamp,ramp.Create(OpCodes.Ldarg_0));
+ ramp.InsertBefore(startRamp,ramp.Create(OpCodes.Ldarg_2));
+ ramp.InsertBefore(startRamp,ramp.Create(OpCodes.Ldarg_3));
+ add(ramp,startRamp,"SlideRamp");
+ ramp.InsertBefore(startRamp,ramp.Create(OpCodes.Brfalse,startRamp));
+ ramp.InsertBefore(startRamp,ramp.Create(OpCodes.Ret));
  var toggle=method("DoorSystem","ServerToggle");
  var enter=toggle.Body.Instructions.First();
  toggle.InsertBefore(enter,toggle.Create(OpCodes.Ldarg_1));
@@ -116,11 +143,6 @@ class Install {
  add(toggle,enter,"Deny");
  toggle.InsertBefore(enter,toggle.Create(OpCodes.Brfalse,enter));
  toggle.InsertBefore(enter,toggle.Create(OpCodes.Ret));
- var intro=method("LyngoSplash","Build");
- add(intro,intro.Body.Instructions.First(),"PrepareLogo");
- var delay=splash.Body.Instructions.Single(i=>i.Offset==0xf2);
- if((float)delay.Operand!=3.3f)throw new Exception("splash");
- delay.Operand=3.10f;
  var hud=method("FlightStripWidget","Tick");
  var cond=hud.Body.Instructions.Single(i=>i.Offset==0xe);
  if(((MethodReference)cond.Operand).Name!="Flying")throw new Exception("HUD");
@@ -268,6 +290,10 @@ class Install {
  var begin17=kit17.Body.Instructions.First();
  kit17.InsertBefore(begin17,kit17.Create(OpCodes.Ldarg_0));
  add(kit17,begin17,"SingleBook");
+ var seatYaw=method("PlayerSeating","get_YawLimit");
+ var yawEnd=seatYaw.Body.Instructions.Last();
+ seatYaw.InsertBefore(yawEnd,seatYaw.Create(OpCodes.Ldarg_0));
+ add(seatYaw,yawEnd,"PilotViewLimit");
  var look17=method("PlayerLook","Update");
  var set17=look17.Body.Instructions.Single(i=>i.Offset==0xbe7);
  if(((MethodReference)set17.Operand).Name!="set_localRotation"||look17.Body.Variables[46].VariableType.Name!="Transform")throw new Exception("camera rig");
@@ -289,11 +315,11 @@ class Install {
  a.Write("ops-build.dll");
  var check=ModuleDefinition.ReadModule("ops-build.dll",opts);
  int count=0;
- foreach(var t in check.Types.Where(t=>t.Name=="PlayerLook"||t.Name=="PlayerAvatar"||t.Name=="ServiceDirector"||t.Name=="Item"||t.Name=="DrinkTrolley"||t.Name=="PlayerTumble"||t.Name=="PaxGeo"||t.Name=="DayInfo"||t.Name=="Passenger"||t.Name=="PlayerEnvironment"||t.Name=="CockpitWindow"||t.Name=="BirdFlocks"||t.Name=="WorldNet"||t.Name=="PlaneExteriorLights"||t.Name=="FlightStripWidget"||t.Name=="DoorSystem"||t.Name=="JuiceBumps"||t.Name=="LyngoSplash"||t.Name=="CockpitInstruments"||t.Name=="ExteriorAnimator"||t.Name=="LavSystem"||t.Name=="FlightSim"||t.Name=="FlightManualContent"||t.Name=="WorldManager"||t.Name=="PlaneFlight"))
+ foreach(var t in check.Types.Where(t=>t.Name=="PlayerSeating"||t.Name=="PlayerLook"||t.Name=="PlayerAvatar"||t.Name=="ServiceDirector"||t.Name=="Item"||t.Name=="DrinkTrolley"||t.Name=="PlayerTumble"||t.Name=="PaxGeo"||t.Name=="DayInfo"||t.Name=="Passenger"||t.Name=="PlayerEnvironment"||t.Name=="CockpitWindow"||t.Name=="BirdFlocks"||t.Name=="WorldNet"||t.Name=="PlaneExteriorLights"||t.Name=="FlightStripWidget"||t.Name=="FridgeStation"||t.Name=="DoorSystem"||t.Name=="JuiceBumps"||t.Name=="PhotoMode"||t.Name=="GameInput"||t.Name=="CockpitInstruments"||t.Name=="ExteriorAnimator"||t.Name=="LavSystem"||t.Name=="FlightSim"||t.Name=="FlightManualContent"||t.Name=="WorldManager"||t.Name=="PlaneFlight"))
  foreach(var m in t.Methods.Where(m=>m.HasBody))foreach(var i in m.Body.Instructions){
  if(i.Operand is MethodReference f && f.DeclaringType.Name=="CrewOps" && f.Resolve()!=null)count++;
  if((i.OpCode.OperandType==OperandType.InlineBrTarget || i.OpCode.OperandType==OperandType.ShortInlineBrTarget) && i.Operand==null)throw new Exception(m.Name);}
- if(count!=39)throw new Exception("calls "+count);Console.WriteLine("OK");
+ if(count!=43)throw new Exception("calls "+count);Console.WriteLine("OK");
  }}
 
 

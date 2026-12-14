@@ -51,6 +51,7 @@ public static partial class CrewOps{
    foreach(var c in NetworkServer.connections.Values)if(c.identity&&Inside(c.identity.GetComponent<PlayerNet>())){occupied=true;break;}
    if(open||!occupied)locked=false;
   }
+  ShowDoorLight(cabin.cockpitLeaf,locked && !open);
   if(MenuUp||PlayerNet.Local.IsSeated)return;
   var leaf=cabin.cockpitLeaf;
   var col=leaf.GetComponent<BoxCollider>();

@@ -47,7 +47,7 @@ function Invoke-CheckedBuild($exe,[string[]]$arguments){
 Push-Location $PSScriptRoot
 try{
  $refs=Get-ChildItem "$dir\UnityEngine*.dll","$dir\Unity.TextMeshPro.dll","$dir\Unity.InputSystem.dll","$dir\Mirror.dll"|ForEach-Object {"/r:$($_.FullName)"}
- $src="Acro.cs Air12.cs Cabin.cs CrewNet.cs Deck10.cs Flight.cs Instruments.cs New11.cs Nose.cs Ops.cs Revision17.cs DeckRules.cs Revision16.cs Panel16.cs Splash.cs Systems.cs Turnaround.cs".Split(" ")
+ $src="Acro.cs Air12.cs Cabin.cs CrewNet.cs Deck10.cs Flight.cs Instruments.cs New11.cs Nose.cs Ops.cs Ramp19.cs Cockpit20.cs Revision17.cs DeckRules.cs Revision16.cs Panel16.cs Freecam21.cs Systems.cs Turnaround.cs".Split(" ")
  Invoke-CheckedBuild $csc (@('/nologo','/target:library',"/out:$work\CrewOps.dll","/r:$backup")+$refs+$src)
  Invoke-CheckedBuild $csc @('/nologo',"/out:$work\Install.exe","/r:$cecil",'Install.cs')
  foreach($pair in 'Tests Flight','ServiceTests Turnaround','AcroTests Acro','DeckTests DeckRules'){
@@ -60,7 +60,7 @@ try{
  $dest=New-Item -ItemType Directory 'Manual\MaydayAirways_Data\Managed'
  Copy-Item ops-build.dll "$dest\Assembly-CSharp.dll"
  Copy-Item CrewOps.dll $dest.FullName
- Copy-Item "$PSScriptRoot\Assets\*" Manual
+ Copy-Item "$PSScriptRoot\Assets\CrewMusic.pcm" Manual
  Write-Host "Ready $work\Manual"
 }finally{Pop-Location}
 

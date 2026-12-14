@@ -68,8 +68,6 @@ public static partial class CrewOps {
    body.AddForce(CabinGravity(Vector3.zero),ForceMode.Acceleration);
  }
  static AirStairs fittedStairs;
- static Transform rampLeaf;
- static Vector3 rampScale;
  static void AdjustBoarding(){
   var stairs=AirStairs.Instance;
   if(stairs && stairs!=fittedStairs){
@@ -104,19 +102,5 @@ public static partial class CrewOps {
     fittedStairs=stairs;
    }
   }
-  if(!cabin)return;
-  if(!rampLeaf){
-   foreach(var t in cabin.transform.root.GetComponentsInChildren<Transform>(true))
-    if(t.name=="Door_Ramp"){rampLeaf=t;rampScale=t.localScale;break;}
-  }
-  if(!rampLeaf)return;
-  // Extend along the deck from its hinge. Preserve width and the closed skin.
-  float amount=Smooth((cabin.RampFraction-.55f)/.45f);
-  float extension=DeckRules.Extension(amount);
-  var scale=new Vector3(rampScale.x,rampScale.y*extension,rampScale.z*extension);
-  if(rampLeaf.localScale!=scale)rampLeaf.localScale=scale;
  }
 }
-
-
-
