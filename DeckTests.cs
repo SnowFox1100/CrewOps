@@ -2,6 +2,30 @@ using System;
 class DeckTests {
  static void Check(bool ok){if(!ok)throw new Exception("Deck rules");}
  static void Main(){
+  var rng=new Random(24);
+  string code=DeckRules.NewCode(rng),input="";
+  Check(code.Length==16&&code!=DeckRules.NewCode(rng));
+  foreach(char c in code)input=DeckRules.KeyInput(input,c=='0'?10:c-'1');
+  Check(DeckRules.CodeMatches(code,input));
+  Check(!DeckRules.CodeMatches(null,null)&&!DeckRules.CodeMatches(code,input.Substring(1)));
+  Check(DeckRules.KeyInput(input,0)==input&&DeckRules.KeyInput(input,9)=="");
+  Check(DeckRules.KeyInput("",10)=="0"&&DeckRules.DigitIndex("")==0);
+  string wrong="";
+  for(int i=0;i<16;i++){
+   Check(DeckRules.DigitIndex(wrong)==i);
+   char digit=i==7?(code[i]=='0'?'1':'0'):code[i];
+   wrong=DeckRules.KeyInput(wrong,digit=='0'?10:digit-'1');
+  }
+  Check(DeckRules.DigitIndex(wrong)==16&&!DeckRules.CodeMatches(code,wrong));
+  Check(DeckRules.DigitIndex(DeckRules.KeyInput(wrong,9))==0);
+  Console.WriteLine("Keypad progression, wrong digit, confirmation and reset OK");
+  for(int actual=0;actual<3;actual++){
+   Check(DeckRules.FlapCommand(0,actual,35)==actual+1);
+   Check(DeckRules.FlapCommand(actual+1,actual,35)==0);
+   Check(DeckRules.FlapStop(0,actual)==actual);
+   Check(DeckRules.FlapCommand(actual+1,0,4)==1+(actual+1)%3);
+   Check(DeckRules.FlapCommand(actual+1,0,11)==1+(actual+2)%3);
+  }
   foreach(float sign in new[]{-1f,1f}){
    Check(!DeckRules.Banked(sign*15));Check(DeckRules.Banked(sign*15.01f));
    Check(DeckRules.Banked(sign*90));Check(DeckRules.Banked(sign*180));

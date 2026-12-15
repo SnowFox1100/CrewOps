@@ -1,5 +1,28 @@
 using System;
 public static class DeckRules {
+ public const int CodeLength=16;
+ public static string NewCode(Random random){
+  var digits=new char[CodeLength];
+  for(int i=0;i<digits.Length;i++)digits[i]=(char)('0'+random.Next(10));
+  return new string(digits);
+ }
+ public static bool CodeMatches(string code,string input){
+  return code!=null&&code.Length==CodeLength&&code==input;
+ }
+ public static string KeyInput(string input,int key){
+  if(key==9)return "";
+  if(key<0||key>10||input.Length>=CodeLength)return input;
+  return input+(key==10?"0":(key+1).ToString());
+ }
+ public static int DigitIndex(string input){return Math.Min(input.Length,CodeLength);}
+ public static int FlapStop(int mode,int actual){
+  return Math.Max(0,Math.Min(2,mode==0?actual:mode-1));
+ }
+ public static byte FlapCommand(int mode,int actual,int command){
+  int stop=FlapStop(mode,actual);
+  if(command==35)return (byte)(mode==0?stop+1:0);
+  return (byte)(1+(stop+(command==4?1:2))%3);
+ }
  public const float Lift=.64f;
  public const float Floor=1.8f;
  public const float StairScale=(Floor+Lift)/Floor;

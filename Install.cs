@@ -195,9 +195,16 @@ class Install {
  broadcast.InsertBefore(head,broadcast.Create(OpCodes.Ldarg_0));
  add(broadcast,head,"PlaceFlock");
  broadcast.InsertBefore(head,broadcast.Create(OpCodes.Starg_S,broadcast.Body.Method.Parameters[0]));
- var glass13=method("CockpitWindow","FindGlass");
- var read13=glass13.Body.Instructions.Last(i=>i.Operand is MethodReference mr && mr.Name=="get_sharedMesh");
- add(glass13,read13,"PrepareGlass");
+ // Main menu exists before the world manager.
+ var menu=a.Types.Single(t=>t.Name=="MainMenuScreen");
+ var menuGui=new MethodDefinition("OnGUI",MethodAttributes.Private|MethodAttributes.HideBySig,a.TypeSystem.Void);
+ menu.Methods.Add(menuGui);
+ var mg=menuGui.Body.GetILProcessor();
+ var endMenu=mg.Create(OpCodes.Ret);
+ mg.Emit(OpCodes.Ldarg_0);
+ mg.Emit(OpCodes.Call,a.Types.Single(t=>t.Name=="UIScreen").Methods.Single(m=>m.Name=="get_IsOpen"));
+ mg.Emit(OpCodes.Brfalse,endMenu);
+ mg.Append(endMenu);add(mg,endMenu,"DrawMenuVersion");
  // Keep status models and game events running. Suppress only these screen overlays.
  var wanted13=method("HudWidget","SetWanted");
  foreach(var widget13 in new[]{"BossChipsWidget","ObjectiveWidget","DisasterChipWidget","DisasterMomentWidget","PilotCueWidget","BossBarWidget"}){
@@ -315,7 +322,7 @@ class Install {
  a.Write("ops-build.dll");
  var check=ModuleDefinition.ReadModule("ops-build.dll",opts);
  int count=0;
- foreach(var t in check.Types.Where(t=>t.Name=="PlayerSeating"||t.Name=="PlayerLook"||t.Name=="PlayerAvatar"||t.Name=="ServiceDirector"||t.Name=="Item"||t.Name=="DrinkTrolley"||t.Name=="PlayerTumble"||t.Name=="PaxGeo"||t.Name=="DayInfo"||t.Name=="Passenger"||t.Name=="PlayerEnvironment"||t.Name=="CockpitWindow"||t.Name=="BirdFlocks"||t.Name=="WorldNet"||t.Name=="PlaneExteriorLights"||t.Name=="FlightStripWidget"||t.Name=="FridgeStation"||t.Name=="DoorSystem"||t.Name=="JuiceBumps"||t.Name=="PhotoMode"||t.Name=="GameInput"||t.Name=="CockpitInstruments"||t.Name=="ExteriorAnimator"||t.Name=="LavSystem"||t.Name=="FlightSim"||t.Name=="FlightManualContent"||t.Name=="WorldManager"||t.Name=="PlaneFlight"))
+ foreach(var t in check.Types.Where(t=>t.Name=="PlayerSeating"||t.Name=="PlayerLook"||t.Name=="PlayerAvatar"||t.Name=="ServiceDirector"||t.Name=="Item"||t.Name=="DrinkTrolley"||t.Name=="PlayerTumble"||t.Name=="PaxGeo"||t.Name=="DayInfo"||t.Name=="Passenger"||t.Name=="PlayerEnvironment"||t.Name=="MainMenuScreen"||t.Name=="BirdFlocks"||t.Name=="WorldNet"||t.Name=="PlaneExteriorLights"||t.Name=="FlightStripWidget"||t.Name=="FridgeStation"||t.Name=="DoorSystem"||t.Name=="JuiceBumps"||t.Name=="PhotoMode"||t.Name=="GameInput"||t.Name=="CockpitInstruments"||t.Name=="ExteriorAnimator"||t.Name=="LavSystem"||t.Name=="FlightSim"||t.Name=="FlightManualContent"||t.Name=="WorldManager"||t.Name=="PlaneFlight"))
  foreach(var m in t.Methods.Where(m=>m.HasBody))foreach(var i in m.Body.Instructions){
  if(i.Operand is MethodReference f && f.DeclaringType.Name=="CrewOps" && f.Resolve()!=null)count++;
  if((i.OpCode.OperandType==OperandType.InlineBrTarget || i.OpCode.OperandType==OperandType.ShortInlineBrTarget) && i.Operand==null)throw new Exception(m.Name);}

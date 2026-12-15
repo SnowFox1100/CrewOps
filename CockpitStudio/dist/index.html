@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CrewOps — Конструктор кабины</title>
+<link rel="stylesheet" href="style.css">
+<header><div class="brand"><svg viewBox="0 0 40 40"><path fill="#ffb24c" d="M1 22l16-9 1-10 2-2 2 2 1 10 16 9v4l-16-5-1 11 6 4v2l-8-2-8 2v-2l6-4-1-11-16 5z"/></svg>CrewOps</div><span class="divider"></span><strong>Конструктор кабины</strong><span id="saved"></span><div class="grow"></div><button id="help" title="Справка">?</button><button id="load">↥　Импорт</button><button class="primary" id="export">Экспорт　↗</button></header>
+<div id="layout">
+<aside id="left"><div class="tabs"><button class="active" id="lib">Элементы</button><button id="layers">Слои</button></div><div class="inner">
+<button id="addPanel">＋　Создать панель</button><input id="search" placeholder="Поиск по названию или ID" aria-label="Поиск"><div id="palette"></div>
+</div></aside>
+<main><nav><button id="undo" title="Отменить Ctrl+Z">↶</button><button id="redo" title="Повторить Ctrl+Y">↷</button><span class="divider"></span><button id="pointer" title="Выбор" class="active">➤</button><button id="pan" title="Перемещение холста (пробел)">✥</button><div class="grow"></div><button id="snap" class="active">⊞ Сетка</button><button id="ids">ID</button><span class="divider"></span><button id="minus">−</button><button id="zoom" title="Вписать всё">100%</button><button id="plus">+</button><button id="fit" title="Вписать всё">⛶</button></nav>
+<div id="view"><div id="board"></div></div>
+<footer><span id="stats"></span><div class="grow"></div><span>Колесо — масштаб　·　Пробел — сдвиг</span></footer></main>
+<aside id="right"><div class="heading">Свойства</div><div class="inner" id="props"></div></aside></div>
+<dialog id="modal"></dialog><div id="toast" role="status"></div><input hidden type="file" id="file" accept=".xlsx,.xls,.csv,.json">
+<script src="xlsx.full.min.js"></script><script src="data.js"></script><script src="model.js"></script><script src="ui.js"></script><script src="app.js"></script></html>
+
