@@ -9,7 +9,7 @@ CrewOps расширяет кабину пилотов, добавляет уп�
 
 ## Установка
 
-1. Скачайте **CrewOps-vX.X.rar** из раздела **Releases**.
+1. Скачайте **CrewOps-vX.X.rar** из раздела **[Releases](https://github.com/SnowFox1100/CrewOps-Dev/releases)**.
 2. Закройте игру. По инструкции `INSTALL-RU.txt` проверьте версию игры и сохраните резервную копию заменяемых файлов.
 3. Распакуйте папку `MaydayAirways_Data` и файл `CrewMusic.pcm` рядом с `MaydayAirways.exe`. Подтвердите замену файлов.
 
