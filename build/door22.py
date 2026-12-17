@@ -1,5 +1,0 @@
-exec(open('build/check17.py').read().split('v,idx=mesh(176)')[0])
-v,_=mesh(99)
-print(len(v))
-for x in zip(*v):print(sorted(set(round(i,4) for i in x))[:80])
-print(sorted(set(tuple(round(q,4) for q in t) for t in v if .97<t[1]<1.13 and t[2]<.03)))

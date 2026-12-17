@@ -1,0 +1,34 @@
+# Локальная сборка, откат и игровые библиотеки
+/build/
+/Backup-*/
+/Crew16/
+/MaydayAirways_Data/
+*.dll
+*.exe
+*.pdb
+*.original
+
+# Пакеты для GitHub Releases и выгрузки редактора
+/CrewOps*.zip
+/CrewOps*.rar
+/CrewOps-layout.xlsx
+/CrewOps-Studio.html
+/Releases/**/*.rar
+/Releases/**/*.rar.sha256
+/Releases/**/*.zip
+/Releases/**/*.zip.sha256
+
+# Локальные настройки и кэши. CockpitStudio/dist содержит исходники.
+/CockpitStudio/.openai/
+node_modules/
+__pycache__/
+*.pyc
+.vs/
+.idea/
+*.suo
+*.user
+*.log
+*.tmp
+Thumbs.db
+Desktop.ini
+.DS_Store
