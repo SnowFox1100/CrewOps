@@ -80,5 +80,7 @@ try{
  Copy-Item ops-build.dll "$dest\Assembly-CSharp.dll"
  Copy-Item CrewOps.dll $dest.FullName
  Copy-Item "$PSScriptRoot\Assets\CrewMusic.pcm" Manual
+ Copy-Item "$PSScriptRoot\CrewOps.cmd","$PSScriptRoot\CrewOps.ps1" Manual
+ & "$PSScriptRoot\New-Recovery.ps1" -Patched "$dest\Assembly-CSharp.dll" -Original $backup -OutputDir Manual
  Write-Host "Ready $work\Manual"
 }finally{Pop-Location}
