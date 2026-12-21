@@ -2,6 +2,16 @@ using System;
 class DeckTests {
  static void Check(bool ok){if(!ok)throw new Exception("Deck rules");}
  static void Main(){
+  float v;
+  Check(DeckRules.SpeedCue(true,false,0,0,0,0,38,70,45,out v)=="TO" && v==38);
+  Check(DeckRules.SpeedCue(true,true,28,0,0,0,38,70,45,out v)=="TAXI" && v==5);
+  Check(DeckRules.SpeedCue(true,true,28,1,0,0,38,70,45,out v)=="TO" && v==38);
+  foreach(int target in new[]{45,50,55,70}){
+   string cue=DeckRules.SpeedCue(false,false,0,0,target,0,38,70,45,out v);
+   Check(v==target && cue==(target==45?"FIN":target==50?"CLB":target==55?"APP":"CRZ"));
+  }
+  Check(DeckRules.SpeedCue(false,false,0,0,70,-4,38,70,45,out v)=="DES" && v==55);
+  Check(DeckRules.SpeedCue(false,false,0,0,70,4,38,70,45,out v)=="CLB" && v==50);
   var rng=new Random(24);
   string code=DeckRules.NewCode(rng),input="";
   Check(code.Length==16&&code!=DeckRules.NewCode(rng));
@@ -73,7 +83,9 @@ class DeckTests {
   Check(DeckRules.CameraSpeed(4,120)==5 && DeckRules.CameraSpeed(5,-1)==4);
   Check(DeckRules.CameraSpeed(4,0)==4 && DeckRules.CameraSpeed(.25f,-120)==.25f && DeckRules.CameraSpeed(60,1)==60);
   Console.WriteLine("Free camera speed and limits OK");
-  Check(DeckRules.DefaultLights==7);
+  Check(DeckRules.DefaultLights==0);
+  Check(Math.Abs(DeckRules.ToggleEase(0))<.0001f && DeckRules.ToggleEase(1)==1);
+  Check(DeckRules.ToggleEase(.75f)>1 && DeckRules.ToggleEase(2)==1);
   Check(DeckRules.CanReachDeck(true,false,0,0));
   Check(DeckRules.CanReachDeck(false,true,15.2f,3.55f));
   Check(!DeckRules.CanReachDeck(false,true,12,3.55f));

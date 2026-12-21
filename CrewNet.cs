@@ -37,6 +37,7 @@ public static partial class CrewOps {
    if(NetworkServer.active||v.mode>3||v.speed>2||v.work>3)return;
    if(seenDay!=v.day){seenDay=v.day;ResetLocalDeck();}
    armed=(v.settings&1)!=0;fine=(v.settings&2)!=0;realism=(v.settings>>2)&1;
+   serviceOpen=(v.settings&8)!=0;
    trim=DeckRules.TrimValue(v.pitchTrim);
    lastState=Time.unscaledTime;linked=true;lights=v.lamps;locked=v.latch==1;started=v.music;SetDoorCode(v.code);
    svc.water=v.water;svc.waste=v.waste;svc.hyd=v.hyd;svc.mode=v.mode;svc.spoiler=v.speed;svc.work=v.work;
@@ -46,23 +47,52 @@ public static partial class CrewOps {
   if(NetworkServer.active)ApplyAction(PlayerNet.Local,id);
   else if(NetworkClient.ready && PlayerNet.Local)NetworkClient.Send(new Action10{id=id});
  }
+ // Only accepted actions broadcast. Gear, parking brake, seat belts and AP
+ // already play their own cues in PlaneFlight.
+ static void ControlSound(PlayerNet user,Transform source,string clip,bool on){
+  float pitch=on?1.04f:.96f;
+  if(clip=="switch_click")pitch*=UnityEngine.Random.Range(.92f,1.08f);
+  Sfx.PlayAll(clip,source?source.position:user.EyePosition,clip=="switch_click"?1f:.8f,pitch);
+ }
  static void ApplyAction(PlayerNet user,byte id,string entry=null){
-  if(!user||!aircraft||PlaneTelemetry.Crashed)return;
+  if(!user||!aircraft||(PlaneTelemetry.Crashed && (id<20 || id>22)))return;
   if(id==36)SubmitCode(user,entry);
-  else if(id==8 && AtControls(user) && musicKey && DeckRules.MusicInReach(Vector3.Distance(user.EyePosition,musicKey.position)))started=started>0?0:System.Math.Max(.001,NetworkTime.time);
+  else if(id==37 && NearPorts(user)){
+   serviceOpen=!serviceOpen;
+   ControlSound(user,serviceHinge,"switch_click",serviceOpen);
+   if(!serviceOpen){svc.work=0;technician=null;}
+  }
+  else if(id==8 && AtControls(user) && musicKey && DeckRules.MusicInReach(Vector3.Distance(user.EyePosition,musicKey.position))){
+   started=started>0?0:System.Math.Max(.001,NetworkTime.time);
+   ControlSound(user,musicKey,"button_press",started>0);
+  }
   else if(id==9||id==10)DoorAction(user,id);
   else if(id>=1&&id<=3){
-   if(!Parked()||!NearPorts(user)||!HasHose(user))return;
+   if(!serviceOpen||!Parked()||!NearPorts(user)||!HasHose(user))return;
    technician=user;
    svc.work=(byte)(svc.work==id?0:id);
+   ControlSound(user,ports,"button_press",svc.work!=0);
   }else if(AtControls(user)){
    if(id>=31&&id<=34)EngineKeyAction(user,id);
-   if(id==25&&Avionics)armed=!armed;
+   if(id==25&&Avionics){
+    armed=!armed;
+    ControlSound(user,levers,"switch_click",armed);
+   }
    if(id>=26&&id<=28)trim=id==27?0:Mathf.Clamp(trim+(id-27)*.02f,-.2f,.2f);
    if(id==29)fine=!fine;
    if(id==30)realism=1-realism;
-   if(id>=20&&id<=24)lights^=(byte)(1<<(id-20));
+   if(id>=20&&id<=24){
+    int lamp=id-20;
+    lights^=(byte)(1<<lamp);
+    var sw=lightSwitches[lamp];
+    ControlSound(user,sw==null?overhead:sw.root,"switch_click",EnabledLamp(lamp));
+   }
+   if(id>=26&&id<=30)
+    ControlSound(user,caps[id-26],"button_press",id==29?fine:id==30?realism!=0:id!=26);
    if(id==4||id==11||id==35)svc.mode=DeckRules.FlapCommand(svc.mode,aircraft.FlapSetting,id);
+   if(id==35)ControlSound(user,levers,"switch_click",svc.mode==0);
+   if(id==4||id==11||id==5||id==12)
+    ControlSound(user,handles[id==4||id==11?0:1],"lever",id==4||id==5);
    if(id==12)svc.spoiler=(byte)((svc.spoiler+2)%3);
    if(id==14||id==15)aircraft.ServerControl(id==14?CockpitControlId.GearLever:CockpitControlId.ParkBrake,user,false,user.EyePosition);
    if(id==13)aircraft.ServerSetSeatbelt(user,!PlaneTelemetry.SeatbeltSign,user.EyePosition);
@@ -73,7 +103,10 @@ public static partial class CrewOps {
      float d=Vector3.Distance(phone.transform.position,user.EyePosition);
      if(d<range){best=phone;range=d;}
     }
-    if(best)PASystem.Instance.ServerToggle(user,best.station);
+    if(best){
+     ControlSound(user,callButton,"button_press",!PublicAddress.IsHolder(user.netId));
+     PASystem.Instance.ServerToggle(user,best.station);
+    }
    }
 
 
@@ -90,7 +123,7 @@ public static partial class CrewOps {
   if(Time.unscaledTime<refreshState)return;
   refreshState=Time.unscaledTime+.12f;
   listeners.RemoveWhere(c=>!c.isReady||!c.identity);
-  foreach(var c in listeners)if(c.isReady&&c.identity)c.Send(new State10{code=doorCode,day=daySerial,settings=(byte)((armed?1:0)|(fine?2:0)|(realism<<2)),pitchTrim=DeckRules.TrimCode(trim),water=(byte)svc.water,waste=(byte)svc.waste,hyd=(byte)svc.hyd,work=svc.work,lamps=lights,latch=(byte)(locked?1:0),music=started,mode=svc.mode,speed=svc.spoiler});
+  foreach(var c in listeners)if(c.isReady&&c.identity)c.Send(new State10{code=doorCode,day=daySerial,settings=(byte)((armed?1:0)|(fine?2:0)|(realism<<2)|(serviceOpen?8:0)),pitchTrim=DeckRules.TrimCode(trim),water=(byte)svc.water,waste=(byte)svc.waste,hyd=(byte)svc.hyd,work=svc.work,lamps=lights,latch=(byte)(locked?1:0),music=started,mode=svc.mode,speed=svc.spoiler});
  }
 }
 

@@ -3,6 +3,18 @@ using System.Linq;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 class Install {
+ static void LongBranches(ILProcessor body){
+  foreach(var i in body.Body.Instructions.Where(i=>i.OpCode.OperandType==OperandType.ShortInlineBrTarget))
+   i.OpCode=(OpCode)typeof(OpCodes).GetFields().Select(f=>(OpCode)f.GetValue(null)).Single(o=>o.Name==i.OpCode.Name.Substring(0,i.OpCode.Name.Length-2));
+ }
+ // Keep the first instruction as a branch target when replacing a condition.
+ static void LampGate(ILProcessor il,int start,int end,ModuleDefinition game,ModuleDefinition mod,string name){
+  var range=il.Body.Instructions.Where(i=>i.Offset>=start && i.Offset<end).ToArray();
+  if(range.First().Offset!=start || range.Last().Next.Offset!=end)throw new Exception(name);
+  foreach(var i in range){i.OpCode=OpCodes.Nop;i.Operand=null;}
+  range[0].OpCode=OpCodes.Call;
+  range[0].Operand=game.ImportReference(mod.GetType("CrewOps").Methods.Single(m=>m.Name==name));
+ }
  static void StairConstant(ILProcessor body,int offset,float expected,float value){
   var op=body.Body.Instructions.Single(i=>i.Offset==offset);
   if(op.OpCode!=OpCodes.Ldc_R4 || Math.Abs((float)op.Operand-expected)>.00001f)
@@ -57,6 +69,23 @@ class Install {
   step.InsertBefore(manualEnd,clone);
  }
  add(step,manualEnd,"FreeFlight");
+ // The stack holds the target sim, pitch and filtered pitchRate * dt.
+ var pitchAdd=gear.Body.Instructions.Single(i=>i.Offset==0x348);
+ if(pitchAdd.OpCode!=OpCodes.Add || pitchAdd.Previous.OpCode!=OpCodes.Mul ||
+    ((FieldReference)pitchAdd.Next.Operand).Name!="Pitch")throw new Exception("pitch integration");
+ gear.InsertBefore(pitchAdd,gear.Create(OpCodes.Ldarg_0));
+ gear.InsertBefore(pitchAdd,gear.Create(OpCodes.Ldarg_1));
+ add(gear,pitchAdd,"IntegratePitch");
+ gear.Remove(pitchAdd);
+ var capture=method("PlaneFlight","Capture");
+ foreach(int captureOffset in new[]{0x116,0x128,0x13a}){
+  var read=capture.Body.Instructions.Single(i=>i.Offset==captureOffset);
+  string rate=captureOffset==0x116?"YawRate":captureOffset==0x128?"PitchRate":"RollRate";
+  if(read.OpCode!=OpCodes.Ldfld || ((FieldReference)read.Operand).Name!=rate)
+   throw new Exception("snapshot "+rate);
+  read.OpCode=OpCodes.Call;
+  read.Operand=a.ImportReference(mod.GetType("CrewOps").Methods.Single(m=>m.Name=="Snapshot"+rate));
+ }
  foreach(int acroOffset in new[]{0x37c,0x3ae,0xa9e,0x9e9}){
   var clamp=gear.Body.Instructions.Single(i=>i.Offset==acroOffset);
   if(((MethodReference)clamp.Operand).Name!="Clamp")throw new Exception("attitude clamp");
@@ -95,6 +124,14 @@ class Install {
  anim.InsertBefore(pose,anim.Create(OpCodes.Ldarg_0));
  anim.InsertBefore(pose,anim.Create(OpCodes.Ldloc_0));
  add(anim,pose,"Extend");
+ var yaw=anim.Body.Instructions.Single(i=>i.Offset==0x168);
+ if(((MethodReference)yaw.Operand).Name!="get_Rudder")throw new Exception("rudder");
+ add(anim,yaw.Next,"RudderTarget");
+ // Keep the model's pivot, axis and direction. Increase visible travel to 32 degrees.
+ var travel=anim.Body.Instructions.Single(i=>i.Offset==0x221);
+ if(((FieldReference)travel.Operand).Name!="rudderAngle")throw new Exception("rudder angle");
+ travel.Previous.OpCode=OpCodes.Nop;
+ travel.OpCode=OpCodes.Ldc_R4;travel.Operand=32f;
  // Preserve the game's own splash. PhotoMode already saves and restores the camera.
  var photo=method("PhotoMode","Apply");
  var photoEnd=photo.Body.Instructions.Last();
@@ -103,6 +140,33 @@ class Install {
  add(photo,photoEnd,"ApplyFreecam");
  var blocked=method("GameInput","get_Blocked");
  add(blocked,blocked.Body.Instructions.Last(),"CameraBlocksInput");
+ // Keep saved bindings unchanged. Match both sides of the stock checks
+ // for overlapping seat/drop and rudder/interaction keys.
+ foreach(string consumer in new[]{"KeyDown","KeyHeld","KeyUp","ExitSeatKeyDown","get_ExitSharesDrop","Label","WithoutInteractRudder"}){
+  var keys=method(consumer=="WithoutInteractRudder"?"PlaneFlight":"GameInput",consumer);
+  var calls=keys.Body.Instructions.Where(i=>i.OpCode==OpCodes.Call &&
+   ((MethodReference)i.Operand).FullName=="UnityEngine.InputSystem.Key Mayday.GameInput::KeyFor(System.String)").ToArray();
+  if(calls.Length!=(consumer=="WithoutInteractRudder"?3:consumer=="get_ExitSharesDrop"?2:1))
+   throw new Exception("bindings "+consumer);
+  foreach(var call in calls)
+   call.Operand=a.ImportReference(mod.GetType("CrewOps").Methods.Single(m=>m.Name=="PilotKeyFor"));
+  if(consumer=="Label"){
+   var labelEnd=keys.Body.Instructions.Last();
+   keys.InsertBefore(labelEnd,keys.Create(OpCodes.Ldarg_0));
+   add(keys,labelEnd,"PilotLabel");
+  }
+ }
+ // Keep the stock gameplay and hand-block checks before reading the mouse.
+ int phase=0;
+ foreach(string suffix in new[]{"Down","Held","Up"}){
+  var interact=method("GameInput","get_Interact"+suffix);
+  var keyRead=interact.Body.Instructions.Single(i=>i.OpCode==OpCodes.Ldstr && (string)i.Operand=="Interact");
+  add(interact,keyRead,"InPilotSeat");
+  interact.InsertBefore(keyRead,interact.Create(OpCodes.Brfalse_S,keyRead));
+  interact.InsertBefore(keyRead,interact.Create(OpCodes.Ldc_I4,phase++));
+  add(interact,keyRead,"PilotMouse");
+  interact.InsertBefore(keyRead,interact.Create(OpCodes.Ret));
+ }
  var bump=method("JuiceBumps","WatchEvents");
  var at=bump.Body.Instructions.Single(i=>i.Offset==0x11d);
  if(((MethodReference)at.Next.Operand).Name!="PlaneEvent")throw new Exception("touchdown");
@@ -165,6 +229,50 @@ class Install {
  if(((VariableDefinition)setLand.Previous.Operand).Index!=19)throw new Exception("landing lights");
  add(ext,setLand,"LandingPower");
  ext.InsertBefore(setLand,ext.Create(OpCodes.Stloc_S,ext.Body.Variables[19]));
+ // The two exterior renderers have independent power and flight-state gates.
+ // Retain original blink phases, lens damage and the separate landing circuit.
+ LampGate(ext,0xc1,0xca,a,mod,"BeaconOn");
+ LampGate(ext,0x160,0x163,a,mod,"StrobeOn");
+ foreach(int off in new[]{0x227,0x243,0x257}){
+  var nav=ext.Body.Instructions.Single(i=>i.Offset==off);
+  if(nav.OpCode!=OpCodes.Ldloc_0)throw new Exception("navigation lights");
+  nav.OpCode=OpCodes.Call;nav.Operand=a.ImportReference(mod.GetType("CrewOps").Methods.Single(m=>m.Name=="NavOn"));
+ }
+ var lamps=method("ExteriorAnimator","Lights");
+ var redGlow=lamps.Body.Instructions.Single(i=>i.Offset==0x12e);
+ if(((VariableDefinition)redGlow.Operand).Index!=10)throw new Exception("red navigation light");
+ lamps.InsertAfter(redGlow,lamps.Create(OpCodes.Mul));
+ lamps.InsertAfter(redGlow,lamps.Create(OpCodes.Ldc_R4,2.5f));
+ // The power flag on the stack at C8 is also used earlier by the landing lights.
+ lamps.Body.Instructions.Single(i=>i.Offset==0xc8).OpCode=OpCodes.Pop;
+ lamps.Body.Instructions.Single(i=>i.Offset==0xc8).Operand=null;
+ LampGate(lamps,0xca,0xd1,a,mod,"NavOn");
+ LampGate(lamps,0x177,0x179,a,mod,"BeaconOn");
+ foreach(var i in lamps.Body.Instructions.Where(i=>i.Offset>=0x17b && i.Offset<0x182)){i.OpCode=OpCodes.Nop;i.Operand=null;}
+ LampGate(lamps,0x214,0x227,a,mod,"StrobeOn");
+ // Keep nav point lights on during daylight too. Only the two nav branches
+ // should ignore NightFactor, not the landing lights or other scene lighting.
+ foreach(var circuit in new[]{ext,lamps}){
+  var threshold=circuit.Body.Instructions.Single(i=>i.Offset==(circuit==ext?0x25c:0x10c));
+  var gain=circuit.Body.Instructions.Single(i=>i.Offset==(circuit==ext?0x270:0x120));
+  if(threshold.OpCode!=OpCodes.Ldc_R4 || (float)threshold.Operand!=.25f || gain.Next.OpCode!=OpCodes.Mul)
+   throw new Exception("navigation gain");
+  threshold.Operand=-1f;
+  gain.OpCode=OpCodes.Ldc_R4;gain.Operand=1f;
+ }
+ // Give both utility switches the stock master-switch red/green lamp animation.
+ var utility=method("CockpitSwitches","LampTick");
+ var ready=utility.Body.Instructions.Single(i=>i.Offset==0x17);
+ if(((MethodReference)ready.Operand).Name!="get_IsReady")throw new Exception("switch lamp");
+ var firstLamp=utility.Body.Instructions.First();
+ utility.InsertBefore(firstLamp,utility.Create(OpCodes.Ldarg_0));
+ utility.InsertBefore(firstLamp,utility.Create(OpCodes.Call,(MethodReference)ready.Operand));
+ utility.InsertBefore(firstLamp,utility.Create(OpCodes.Brtrue,firstLamp));
+ utility.InsertBefore(firstLamp,utility.Create(OpCodes.Ldc_I4_1));
+ utility.InsertBefore(firstLamp,utility.Create(OpCodes.Starg_S,utility.Body.Method.Parameters[1]));
+ ready.Previous.OpCode=OpCodes.Nop;
+ ready.OpCode=OpCodes.Ldc_I4_1;ready.Operand=null;
+ LongBranches(ext);LongBranches(lamps);
  // Suppress only the automatic invitation, retaining the manual Discord link.
  var invite=method("DiscordInviteScreen","MenuOpened");
  invite.Body.Instructions.Clear();invite.Append(invite.Create(OpCodes.Ret));
@@ -319,6 +427,108 @@ class Install {
  avatar17.InsertBefore(record17,avatar17.Create(OpCodes.Ldfld,root17));
  avatar17.InsertBefore(record17,avatar17.Create(OpCodes.Ldloc_0));
  add(avatar17,record17,"LevelAvatar");
+ // Supply prompt content before the game's own sizing, positioning and animation.
+ var prompt=method("PromptWidget","Tick");
+ var promptAt=prompt.Body.Instructions.Single(i=>i.Offset==0x76);
+ var promptType=prompt.Body.Method.DeclaringType;
+ var capField=promptType.NestedTypes.Single(t=>t.Name=="Line").Fields.Single(f=>f.Name=="cap");
+ if(promptAt.Previous.OpCode!=OpCodes.Stloc_S || prompt.Body.Variables[5].VariableType.Name!="String")
+  throw new Exception("prompt layout");
+ foreach(string line in new[]{"primary","alt"}){
+  prompt.InsertBefore(promptAt,prompt.Create(OpCodes.Ldarg_0));
+  prompt.InsertBefore(promptAt,prompt.Create(OpCodes.Ldfld,promptType.Fields.Single(f=>f.Name==line)));
+  prompt.InsertBefore(promptAt,prompt.Create(OpCodes.Ldfld,capField));
+ }
+ foreach(int local in new[]{5,4,6})
+  prompt.InsertBefore(promptAt,prompt.Create(OpCodes.Ldloca_S,prompt.Body.Variables[local]));
+ add(prompt,promptAt,"PilotPrompt");
+
+ // Append to the selected provider after the stock eight-chip limit.
+ var ask=method("ControlDeck","Ask");
+ // Supply the camera's native chips after the HUD visibility checks, even
+ // when no pilot provider is active (e.g. walking outside the aircraft).
+ var providers=ask.Body.Instructions.Single(i=>i.Offset==0x61);
+ var visibleBranch=ask.Body.Instructions.Single(i=>i.Offset==0x52);
+ if(visibleBranch.Operand!=providers || ((MethodReference)providers.Operand).Name!="get_Entries")
+  throw new Exception("camera controls");
+ var cameraStart=ask.Create(OpCodes.Ldarg_0);
+ visibleBranch.Operand=cameraStart;
+ ask.InsertBefore(providers,cameraStart);
+ ask.InsertBefore(providers,ask.Create(OpCodes.Ldfld,ask.Body.Method.DeclaringType.Fields.Single(f=>f.Name=="chips")));
+ add(ask,providers,"CameraChips");
+ ask.InsertBefore(providers,ask.Create(OpCodes.Brfalse,providers));
+ ask.InsertBefore(providers,ask.Create(OpCodes.Ldc_I4_1));
+ ask.InsertBefore(providers,ask.Create(OpCodes.Ret));
+ var chipCount=ask.Body.Instructions.Single(i=>i.Offset==0x175);
+ if(((MethodReference)chipCount.Operand).Name!="get_Count" || ((FieldReference)chipCount.Previous.Operand).Name!="chips")
+  throw new Exception("control deck");
+ ask.InsertBefore(chipCount,ask.Create(OpCodes.Dup));
+ add(ask,chipCount,"PilotChips");
+ var widget=ask.Body.Method.DeclaringType.NestedTypes.Single(t=>t.Name=="DeckWidget");
+ // Refresh once on F10 transitions, bypass the label cooldown for new
+ // rows, and hold the word animation between its fade-in and fade-out.
+ Func<string,ILProcessor> deckMethod=n=>widget.Methods.Single(m=>m.Name==n).Body.GetILProcessor();
+ var deckTick=deckMethod("Tick");
+ var lift=deckTick.Body.Instructions.Single(i=>i.Offset==0x30);
+ if(((MethodReference)lift.Operand).Name!="set_Lift")throw new Exception("deck margin");
+ add(deckTick,lift,"DeckBottom");
+ var refreshWords=deckTick.Body.Instructions.Single(i=>i.Offset==0xa2);
+ if(((VariableDefinition)refreshWords.Operand).Index!=4)throw new Exception("deck language");
+ add(deckTick,refreshWords,"RefreshPilotWords");
+ var showWord=deckMethod("ShowWord");
+ var forceWord=showWord.Body.Instructions.Single(i=>i.Offset==0x16);
+ if(forceWord.OpCode!=OpCodes.Ldarg_3)throw new Exception("deck cooldown");
+ add(showWord,forceWord.Next,"ShowPilotWords");
+ var fade=deckMethod("StepWord");
+ var age=fade.Body.Instructions.Single(i=>i.Offset==0x16);
+ if(age.OpCode!=OpCodes.Stloc_0 || age.Previous.OpCode!=OpCodes.Sub)throw new Exception("deck timing");
+ add(fade,age,"PilotWordAge");
+ LongBranches(deckTick);LongBranches(fade);LongBranches(showWord);
+ var assign=widget.Methods.Single(m=>m.Name=="Assign").Body.GetILProcessor();
+ var sprite=assign.Body.Instructions.Single(i=>i.Offset==0x93);
+ if(((MethodReference)sprite.Operand).Name!="set_sprite")throw new Exception("deck icon");
+ assign.InsertBefore(sprite,assign.Create(OpCodes.Ldarg_2));
+ assign.InsertBefore(sprite,assign.Create(OpCodes.Ldfld,(FieldReference)assign.Body.Instructions.Single(i=>i.Offset==2).Operand));
+ add(assign,sprite,"PilotIcon");
+ var place=widget.Methods.Single(m=>m.Name=="Place").Body.GetILProcessor();
+ var least=place.Body.Instructions.Single(i=>i.Offset==0x11b);
+ if(((MethodReference)least.Previous.Operand).Name!="Least")throw new Exception("deck scale");
+ place.InsertBefore(least,place.Create(OpCodes.Ldarg_S,place.Body.Method.Parameters[3]));
+ add(place,least,"DeckMinimum");
+ var word=widget.Methods.Single(m=>m.Name=="ShowWord").Body.Instructions.Single(i=>i.Offset==0x57);
+ if(((MethodReference)word.Operand).FullName!="System.String Mayday.Loc::T(System.String)")throw new Exception("deck label");
+ word.Operand=a.ImportReference(mod.GetType("CrewOps").Methods.Single(m=>m.Name=="DeckWord"));
+ foreach(var il in new[]{ask,prompt,place})LongBranches(il);
+ // Run the entire tower construction block twice, including night windows,
+ // collision, radar and beacon. Leave the primary tower in the original slot.
+ var buildings=a.GetTypes().Single(t=>t.Name=="<PlaceBuildings>d__117").Methods.Single(m=>m.Name=="MoveNext").Body.GetILProcessor();
+ Func<int,Instruction> atTower=n=>buildings.Body.Instructions.Single(i=>i.Offset==n);
+ if(((MethodReference)atTower(0x683).Operand).Name!="Spawn" || ((MethodReference)atTower(0x74a).Operand).Name!="AddSpinner")
+  throw new Exception("tower construction");
+ var mainTower=new VariableDefinition(a.TypeSystem.Boolean);
+ buildings.Body.Variables.Add(mainTower);
+ var spawnTower=atTower(0x663);
+ buildings.InsertBefore(spawnTower,buildings.Create(OpCodes.Ldc_I4_0));
+ buildings.InsertBefore(spawnTower,buildings.Create(OpCodes.Stloc,mainTower));
+ foreach(int site in new[]{0x676,0x6b5}){
+  var next=atTower(site).Next;
+  buildings.InsertBefore(next,buildings.Create(OpCodes.Ldloc,mainTower));
+  add(buildings,next,"TowerSite");
+ }
+ add(buildings,atTower(0x688),"ScaleTower");
+ add(buildings,atTower(0x6b5),"TowerBounds");
+ var towerEnd=atTower(0x751);
+ buildings.InsertBefore(towerEnd,buildings.Create(OpCodes.Ldloc,mainTower));
+ buildings.InsertBefore(towerEnd,buildings.Create(OpCodes.Brtrue,towerEnd));
+ buildings.InsertBefore(towerEnd,buildings.Create(OpCodes.Ldc_I4_1));
+ buildings.InsertBefore(towerEnd,buildings.Create(OpCodes.Stloc,mainTower));
+ buildings.InsertBefore(towerEnd,buildings.Create(OpCodes.Br,spawnTower));
+ LongBranches(buildings);
+ var night=a.GetTypes().Single(t=>t.Name=="<PlaceLights>d__128").Methods.Single(m=>m.Name=="MoveNext").Body.GetILProcessor();
+ var centre=night.Body.Instructions.Single(i=>i.Offset==0x20c);
+ centre.OpCode=OpCodes.Call;centre.Operand=a.ImportReference(mod.GetType("CrewOps").Methods.Single(m=>m.Name=="TowerBounds"));
+ night.InsertAfter(centre,night.Create(OpCodes.Stloc_S,night.Body.Variables[4]));
+ LongBranches(night);
  a.Write("ops-build.dll");
  var check=ModuleDefinition.ReadModule("ops-build.dll",opts);
  int count=0;
@@ -326,7 +536,11 @@ class Install {
  foreach(var m in t.Methods.Where(m=>m.HasBody))foreach(var i in m.Body.Instructions){
  if(i.Operand is MethodReference f && f.DeclaringType.Name=="CrewOps" && f.Resolve()!=null)count++;
  if((i.OpCode.OperandType==OperandType.InlineBrTarget || i.OpCode.OperandType==OperandType.ShortInlineBrTarget) && i.Operand==null)throw new Exception(m.Name);}
- if(count!=43)throw new Exception("calls "+count);Console.WriteLine("OK");
+ foreach(var t in check.GetTypes().Where(t=>t.Name=="ControlDeck"||t.Name=="DeckWidget"||t.Name=="PromptWidget"||t.Name=="<PlaceBuildings>d__117"||t.Name=="<PlaceLights>d__128"))
+ foreach(var m in t.Methods.Where(m=>m.HasBody))foreach(var i in m.Body.Instructions){
+  if(i.Operand is MethodReference f && f.DeclaringType.Name=="CrewOps" && f.Resolve()!=null)count++;
+  if((i.OpCode.OperandType==OperandType.InlineBrTarget || i.OpCode.OperandType==OperandType.ShortInlineBrTarget) && i.Operand==null)throw new Exception(m.Name);}
+ if(count!=88)throw new Exception("calls "+count);Console.WriteLine("OK");
  }}
 
 

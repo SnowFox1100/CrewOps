@@ -12,14 +12,28 @@ public static partial class CrewOps
         internal Renderer lens;
         internal Quaternion rest;
         int shown = -1;
+        float start, angle, from;
         internal void Show(bool on)
         {
-            if (!root || shown == (on ? 1 : 0))
-                return;
-            shown = on ? 1 : 0;
-            bat.localRotation = rest * Quaternion.AngleAxis(on ? CockpitSwitches.OnAngle : 0, Vector3.right);
+            if (!root || !bat) return;
+            int goal = on ? 1 : 0;
+            if (shown != goal)
+            {
+                from = shown < 0 ? goal : angle;
+                start = Time.time - (shown < 0 ? .4f : 0);
+                shown = goal;
+            }
+            if (float.IsNegativeInfinity(start)) return;
+            float t = Time.time - start;
+            angle = Mathf.LerpUnclamped(from, goal, DeckRules.ToggleEase(t / .13f));
+            bat.localRotation = rest * Quaternion.AngleAxis(angle * CockpitSwitches.OnAngle, Vector3.right);
+            float glow = 1 - .43f * Mathf.Pow(Mathf.Sin(t * 34), 2) * Mathf.Clamp01(1 - t / .32f);
             if (lens)
-                Paint(lens, on ? new Color(.12f, 1, .38f) : new Color(1, .15f, .08f));
+            {
+                var tint = on ? new Color(.12f, 1, .38f) : new Color(1, .15f, .08f);
+                Paint(lens, Color.Lerp(Color.black, tint, glow));
+            }
+            if (t >= .32f) start = float.NegativeInfinity;
         }
     }
 

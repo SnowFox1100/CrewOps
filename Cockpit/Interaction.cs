@@ -3,6 +3,8 @@ using Mayday;
 using Mayday.Flight;
 using Mayday.Rendering;
 using UnityEngine.InputSystem;
+using Mayday.UI;
+using System.Collections.Generic;
 
 public static partial class CrewOps
 {
@@ -21,7 +23,150 @@ public static partial class CrewOps
     static Transform focus, marked;
     static HighlightParts parts = new HighlightParts();
     static string hintText;
-    static bool inSeat, hideKeys;
+    static bool hideKeys;
+
+    public static void PilotPrompt(InputGlyph primary, InputGlyph alt, ref string words, ref string other, ref bool hold)
+    {
+        string action = InPilotSeat() ? "Mouse" : "Interact";
+        if (primary && primary.Action != action) primary.Action = action;
+        if (alt && alt.Action != action) alt.Action = action;
+        if (!focus || string.IsNullOrEmpty(hintText) || MenuUp || GameInput.Blocked) return;
+        words = hintText;
+        other = null;
+        hold = false;
+    }
+
+    static readonly ControlChip[] pilotExtras = {
+        ControlChip.Tap("LMB/RMB", GlyphId.Mouse, "ops.Приборы"),
+        ControlChip.Tap("Key:LeftBracket/Key:RightBracket", GlyphId.Plane, "ops.Закрылки − / +"),
+        ControlChip.Tap("Key:Semicolon/Key:Quote", GlyphId.Brake, "ops.Щитки − / +"),
+        ControlChip.Tap("Key:Minus/Key:Equals", GlyphId.VSpeed, "ops.Триммер − / +"),
+        ControlChip.Tap("Key:Backslash", GlyphId.Refresh, "ops.Сброс триммера"),
+        ControlChip.Tap("Key:F5", GlyphId.Autopilot, "ops.Автощитки"),
+        ControlChip.Tap("Key:F6", GlyphId.Bulb, "ops.Посадочные фары"),
+        ControlChip.Tap("Key:F7", GlyphId.Seat, "ops.Ремни"),
+        ControlChip.Tap("Key:F8", GlyphId.Megaphone, "ops.Связь с салоном"),
+        ControlChip.Tap("Key:F9", GlyphId.Camera, "ops.Свободная камера")
+    };
+
+    public static string DeckWord(string key)
+    {
+        return key.StartsWith("ops.", System.StringComparison.Ordinal) ? key.Substring(4) : Loc.T(key);
+    }
+
+    static bool MovingCamera { get { return freecam && !cameraLocked; } }
+    static float shownSpeed;
+    static string speedLabel;
+
+    public static bool CameraChips(List<ControlChip> chips)
+    {
+        if (!MovingCamera || MenuUp || !PhotoMode.Active) return false;
+        if (speedLabel == null || shownSpeed != flySpeed)
+        {
+            shownSpeed = flySpeed;
+            speedLabel = "ops.Скорость  " + flySpeed.ToString("0.##") + " м/с";
+        }
+        chips.Add(ControlChip.Tap("MoveWS", GlyphId.Arrow, "ops.Вперёд / назад"));
+        chips.Add(ControlChip.Tap("MoveAD", GlyphId.Steering, "ops.Влево / вправо"));
+        chips.Add(ControlChip.Tap("Key:Q/Key:E", GlyphId.VSpeed, "ops.Вниз / вверх"));
+        chips.Add(ControlChip.Tap("Mouse", GlyphId.Eye, "ops.Поворот камеры"));
+        chips.Add(ControlChip.Tap("Wheel", GlyphId.Speed, speedLabel));
+        if (InPilotSeat()) chips.Add(ControlChip.Tap("Key:F11", GlyphId.Plane, "ops.Закрепить и пилотировать"));
+        chips.Add(ControlChip.Tap("Key:F9", GlyphId.Camera, "ops.Выйти из камеры"));
+        return true;
+    }
+
+    public static float DeckBottom(float normal)
+    {
+        return freecam || InPilotSeat() ? 36f : normal;
+    }
+
+    public static void PilotChips(List<ControlChip> chips)
+    {
+        if (!InPilotSeat() || !chips.Exists(c => c.action == "ThrottleUp/ThrottleDown" || c.action == "MoveWS")) return;
+        for (int i = chips.Count - 1; i >= 0; i--)
+        {
+            var chip = chips[i];
+            if (chip.action == "ExitSeat")
+                chip.action = "Key:" + PilotKeyFor("ExitSeat");
+            else if (chip.action == "Interact") chip.action = "LMB/RMB";
+            else if (chip.action == "RudderLeft" || chip.action == "RudderRight")
+            {
+                chips.RemoveAt(i);
+                continue;
+            }
+            chips[i] = chip;
+        }
+        int turn = chips.FindIndex(c => c.action == "MoveAD");
+        chips.Insert(turn < 0 ? System.Math.Min(2, chips.Count) : turn + 1,
+            ControlChip.Tap("Key:Q/Key:E", GlyphId.Steering, "deck.ck.rudder"));
+        if (!hideKeys)
+            foreach (var chip in pilotExtras)
+                if (!cameraLocked || chip.action != "Key:F9") chips.Add(chip);
+        if (cameraLocked) chips.Add(ControlChip.Tap("Key:F11", GlyphId.Camera, "ops.Двигать камеру"));
+        chips.Add(ControlChip.Tap("Key:F10", GlyphId.Book, hideKeys ? "ops.Показать клавиши" : "ops.Скрыть доп. клавиши"));
+    }
+
+    public static float DeckMinimum(float normal, float height)
+    {
+        return height > 440 && InPilotSeat() ? .35f : normal;
+    }
+
+    static bool pinWords, wasPinned;
+    public static bool RefreshPilotWords(bool languageChanged)
+    {
+        pinWords = MovingCamera || (!hideKeys && InPilotSeat());
+        bool refresh = languageChanged || pinWords != wasPinned;
+        wasPinned = pinWords;
+        return refresh;
+    }
+
+    public static bool ShowPilotWords(bool force) { return force || pinWords; }
+    public static float PilotWordAge(float age) { return pinWords ? Mathf.Min(age, 1f) : age; }
+
+    public static bool InPilotSeat()
+    {
+        var local = PlayerNet.Local;
+        return local && local.CurrentSeat is PilotSeat;
+    }
+
+    // Resolve bindings at the point of use. Never modify saved preferences.
+    public static Key PilotKeyFor(string action)
+    {
+        var key = GameInput.KeyFor(action);
+        if (!InPilotSeat()) return key;
+        if (action == "RudderLeft") return Key.Q;
+        if (action == "RudderRight") return Key.E;
+        if (action == "Interact") return Key.None;
+        if (key == Key.Q || key == Key.E)
+        {
+            if (action == "ExitSeat") return Key.X;
+            if (action == "Drop") return Key.None;
+        }
+        return key;
+    }
+
+    public static string PilotLabel(string label, string action)
+    {
+        return action == "Interact" && InPilotSeat() ? "[ЛКМ / ПКМ]" : label;
+    }
+
+    public static bool PilotMouse(int phase)
+    {
+        var mouse = Mouse.current;
+        if (mouse == null || MenuUp || GameInput.Blocked || Time.timeScale <= 0) return false;
+        var left = mouse.leftButton;
+        var right = mouse.rightButton;
+        if (phase == 0) return left.wasPressedThisFrame || right.wasPressedThisFrame;
+        if (phase == 1) return left.isPressed || right.isPressed;
+        return (left.wasReleasedThisFrame || right.wasReleasedThisFrame) && !left.isPressed && !right.isPressed;
+    }
+
+    static bool ReverseLever()
+    {
+        var mouse = Mouse.current;
+        return InPilotSeat() && mouse != null && mouse.rightButton.wasPressedThisFrame;
+    }
 
     static void Hint(Transform item, string label)
     {
@@ -45,43 +190,6 @@ public static partial class CrewOps
                     parts.Add(r);
             if (parts.Count > 0)
                 Highlights.SetParts(highlightOwner, parts, HighlightKind.Normal);
-        }
-    }
-
-    static void PilotHelp()
-    {
-        if (MenuUp || GameInput.Blocked)
-            return;
-        if (inSeat)
-        {
-            float x = Screen.width - 237;
-            if (!hideKeys)
-                GUI.Box(new Rect(x, Screen.height - 252, 226, 228), "УПРАВЛЕНИЕ   /   F10");
-            if (!hideKeys)
-            {
-                string[] lines =
-                {
-                    "[   ]     Закрылки  − / +",
-                    ";   '     Щитки  − / +",
-                    "−   =     Триммер  − / +",
-                    "\\        Сброс триммера",
-                    "F5       Автощитки",
-                    "F6       Посадочные фары",
-                    "F7       Ремни",
-                    "F8       Связь с салоном"
-                };
-                for (int i = 0; i < lines.Length; i++)
-                    GUI.Label(new Rect(x + 14, Screen.height - 226 + i * 24, 208, 24), lines[i]);
-            }
-            else
-                GUI.Box(new Rect(x, Screen.height - 50, 226, 26), "F10   Показать клавиши");
-        }
-
-        if (focus && !string.IsNullOrEmpty(hintText))
-        {
-            float x = Screen.width * .5f, y = Screen.height * .5f + 44;
-            GUI.Box(new Rect(x - 178, y, 356, 38), "");
-            GUI.Label(new Rect(x - 164, y + 7, 332, 28), "[ " + GameInput.Label("Interact") + " ]    " + hintText);
         }
     }
 

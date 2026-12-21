@@ -157,9 +157,15 @@ public static partial class CrewOps
         if (DeckRules.KeyStop(id))
         {
             if (e.Running)
+            {
+                ControlSound(user,key,"key_turn",false);
                 e.ServerStopRequest(user);
+            }
         }
         else if (e.State == EngineState.Off)
+        {
+            ControlSound(user,key,"key_turn",true);
             e.ServerStartRequest(user, true);
+        }
     }
 }

@@ -2,11 +2,75 @@ using T = Mayday.PlaneTelemetry;
 using UnityEngine;
 using Mayday;
 using Mayday.Rendering;
+using Mayday.Flight;
 
 public static partial class CrewOps
 {
     static Transform[] lenses = new Transform[4];
     static PlaneExteriorLights outside;
+
+    public static bool NavOn() { return EnabledLamp(2); }
+    public static bool StrobeOn() { return EnabledLamp(1); }
+    public static bool BeaconOn() { return EnabledLamp(0); }
+
+    static Light tailNav;
+    static Renderer tailLens;
+    static MaterialPropertyBlock tailPaint;
+    static ExteriorAnimator tailRig;
+
+    static void UpdateTailNav(ExteriorAnimator rig)
+    {
+        if (!tailNav || tailRig != rig)
+        {
+            if (rig.flapR == null || !rig.flapR.t) return;
+            var root = rig.flapR.t.parent;
+            var strobe = root.Find("Strobe_Tail");
+            if (!strobe) return;
+            tailRig = rig;
+            if (tailPaint == null) tailPaint = new MaterialPropertyBlock();
+            var lens = StockMesh(strobe, root);
+            lens.name = "БАНО • хвост";
+            lens.localPosition += new Vector3(0, -.169f, .006f);
+            lens.localScale *= .86f;
+            tailLens = lens.GetComponent<Renderer>();
+            tailNav = Node(root, "Белый хвостовой огонь", lens.localPosition + Vector3.back * .105f).gameObject.AddComponent<Light>();
+            tailNav.type = LightType.Point;
+            tailNav.range = 4;
+            tailNav.color = Color.white;
+            tailNav.intensity = 3.25f;
+            tailNav.enabled = !NavOn();
+            if (rig.navLightL != null) rig.navLightL.onBoost = Mathf.Max(5f,rig.navLightL.onBoost);
+        }
+        bool on = NavOn();
+        if (tailNav.enabled == on) return;
+        tailNav.enabled = on;
+        tailPaint.SetFloat("_EmissionBoost", on ? 5f : 0f);
+        tailPaint.SetColor("_Tint1", on ? Color.white : Color.gray);
+        tailLens.SetPropertyBlock(tailPaint);
+    }
+
+    // Keep the native hinge damping and use the server snapshot for observers.
+    public static float RudderTarget(float network)
+    {
+        var plane = PlaneFlight.Instance;
+        if (!plane || !InPilotSeat() || PlaneTelemetry.Crashed) return network;
+        float local = plane.LocalYawInput;
+        return Mathf.Abs(local) > .01f ? local : network;
+    }
+
+    public static Vector3 TowerSite(Vector3 origin, bool main)
+    {
+        return main ? origin : origin + Vector3.right * 24;
+    }
+    public static GameObject ScaleTower(GameObject tower)
+    {
+        if (tower) tower.transform.localScale *= 3;
+        return tower;
+    }
+    public static Bounds TowerBounds(Bounds bounds)
+    {
+        return new Bounds(bounds.center * 3, bounds.size * 3);
+    }
     static Light[] taxi = new Light[4];
 
     static void Beam(Transform parent, int side, bool nose)

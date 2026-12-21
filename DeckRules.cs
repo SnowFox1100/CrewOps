@@ -1,6 +1,25 @@
 using System;
 public static class DeckRules {
  public const int CodeLength=16;
+ // PlaneFlight.ComputeTargetSpeed returns m/s and zero on the ground.
+ public static string SpeedCue(bool ground,bool rollout,float groundSpeed,float throttle,
+                               float target,float vertical,float rotate,float cruise,float approach,out float speed){
+  if(ground){
+   if(throttle<.65f && (rollout || groundSpeed>1)){
+    speed=5;
+    return "TAXI";
+   }
+   speed=rotate;
+   return "TO";
+  }
+  speed=target>0?target:cruise;
+  if(speed<=approach)return "FIN";
+  if(speed<=50)return "CLB";
+  if(speed<cruise)return "APP";
+  if(vertical < -2){speed=55;return "DES";}
+  if(vertical > 2){speed=50;return "CLB";}
+  return "CRZ";
+ }
  public static string NewCode(Random random){
   var digits=new char[CodeLength];
   for(int i=0;i<digits.Length;i++)digits[i]=(char)('0'+random.Next(10));
@@ -33,7 +52,11 @@ public static class DeckRules {
  }
  public static bool MusicInReach(float distance){return distance>=0 && distance<=MusicReach;}
  public static bool LevelView(bool seated,bool inside,float roll){return !seated && inside && Banked(roll);}
- public const byte DefaultLights=7;
+ public const byte DefaultLights=0;
+ public static float ToggleEase(float t){
+  t=Math.Min(1,Math.Max(0,t))-1;
+  return 1+t*t*(2.2f*t+1.2f);
+ }
  public static bool Banked(float roll){return Math.Abs(roll)>15f;}
  public static bool CanReachDeck(bool pilot,bool inside,float z,float y){
   return pilot || (inside && z>14.03f && y>2.2f && y<5.12f);

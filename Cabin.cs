@@ -68,7 +68,10 @@ public static partial class CrewOps
         if (!cabin || !u || u.IsDead)
             return;
         if (id == 10 && Inside(u) && !cabin.IsOpen(DoorId.Cockpit))
+        {
             locked = !locked;
+            ControlSound(u,lockPad,"switch_click",locked);
+        }
         if (id == 9 && !locked && Vector3.Distance(u.EyePosition, cabin.cockpitLeaf.TransformPoint(new Vector3(-.55f, 1.25f, 0))) < 2.8f)
             cabin.ServerToggle(DoorId.Cockpit, u);
     }

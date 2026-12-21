@@ -34,11 +34,13 @@ public static partial class CrewOps
                 floatTime = 0;
             }
 
+            var nav = CockpitDisplay.Find("nav");
+            bool hasPower = T.BatteryOn && PowerBus.IsPowered(PowerBusId.Avionics) && (!nav || nav.Powered);
             for (int i = 0; i < 3; i++)
             {
                 if (screens[i] == null || !screens[i].root || screens[i].root.parent != visor.parent)
                     screens[i] = new Display(i);
-                screens[i].Refresh(view, accessible);
+                screens[i].Refresh(view, accessible, hasPower);
             }
         }
         catch (System.Exception e)
@@ -79,7 +81,7 @@ public static partial class CrewOps
         }
 
         bool central;
-        Label top, baseLine, left, right, info, center;
+        Label top, baseLine, left, right, info, center, speedCue;
         Label[] tabs = new Label[4];
         int mode;
         float refresh;
@@ -128,6 +130,8 @@ public static partial class CrewOps
             left = Text(-.127f, 0, .109f, .19f, "", Color.white);
             right = Text(.127f, 0, .109f, .19f, "", Color.white);
             left.fontSize = right.fontSize = .171f;
+            speedCue = Text(-.127f, .079f, .114f, .042f, "", green);
+            speedCue.fontSize = .145f;
             center = Text(0, .086f, .15f, .022f, "", gold);
             info = Text(0, -.087f, .17f, .021f, "", Color.white);
             art = Node(pageRoot, "Горизонт", new Vector3(0, 0, -.009f));
@@ -159,32 +163,38 @@ public static partial class CrewOps
             return (100 * T.ThrottleCmd[k]).ToString("0") + "%";
         }
 
-        public void Refresh(Transform view, bool accessible)
+        public void Refresh(Transform view, bool accessible, bool hasPower)
         {
+            bool powered = hasPower && Avionics;
+            bool weather = false;
             if (central)
             {
                 var hit = Aim(root, view, DisplayLayout.TabFace);
-                if (Avionics && accessible && !MenuUp && DisplayLayout.ContainsTab(hit.x, hit.y))
+                if (powered && accessible && !MenuUp && DisplayLayout.ContainsTab(hit.x, hit.y))
                 {
                     int k = DisplayLayout.TabIndex(hit.y);
                     Hint(root.Find("Страница" + k), "Дисплей • " + tabs[k].text);
                     if (GameInput.InteractDown)
                     {
+                        Sfx.Play("button_press",tabs[k].transform.position,.8f,1.04f);
                         mode = k;
                         refresh = 0;
                     }
                 }
 
-                bool weather = weatherScreen && (mode == 3 || (NavScreenFault.Instance && NavScreenFault.Instance.Broken));
+                weather = hasPower && weatherScreen && (mode == 3 || (NavScreenFault.Instance && NavScreenFault.Instance.Broken));
                 ShowWeather(weather);
-                if (pageRoot.gameObject.activeSelf == weather)
-                    pageRoot.gameObject.SetActive(!weather);
+            }
+            if (pageRoot.gameObject.activeSelf != (powered && !weather))
+            {
+                pageRoot.gameObject.SetActive(powered && !weather);
+                refresh = 0;
             }
 
             if (Time.unscaledTime < refresh)
                 return;
             refresh = Time.unscaledTime + .08f;
-            bool powered = Avionics;
+            speedCue.text = "";
             if (central)
             {
                 for (int k = 0; k < 4; k++)
@@ -213,6 +223,16 @@ public static partial class CrewOps
                 horizon.localRotation = Quaternion.Euler(0, 0, T.Roll);
                 horizon.localPosition = horizon.localRotation * new Vector3(0, -Mathf.Clamp(T.Pitch, -18, 18) * .0017f, 0);
                 left.text = "KT\n" + Knots(T.Airspeed) + "\n\nGS\n" + Knots(T.GroundSpeed);
+                if (!T.Crashed)
+                {
+                    float speed, throttle = 0;
+                    if (T.ThrottleCmd != null)
+                        foreach (float command in T.ThrottleCmd) throttle = Mathf.Max(throttle, command);
+                    string phase = DeckRules.SpeedCue(T.OnGround, Time.time < landUntil, T.GroundSpeed,
+                        throttle, T.TargetSpeed, T.VerticalSpeed, FlightTuning.RotateSpeed,
+                        FlightTuning.CruiseSpeed, FlightTuning.ApproachSpeed, out speed);
+                    speedCue.text = phase + " KT\n" + Knots(speed);
+                }
                 right.text = "FT\n" + Feet(T.Altitude) + "\n\nFPM\n" + vs.ToString("+0;-0;0");
                 center.text = "AGL " + Feet(T.AGL);
                 info.text = Time.time < landUntil ? "КАС " + Feet(landingVs * 60) : "КРЕН " + T.Roll.ToString("0") + "°";

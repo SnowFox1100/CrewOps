@@ -69,7 +69,7 @@ public static partial class CrewOps
             {
                 Hint(handles[i], i == 0 ? "Закрылки • " + modes[flapStop + 1] : "Щитки • " + (50 * svc.spoiler) + "%");
                 if (GameInput.InteractDown)
-                    Request((byte)(i + 4));
+                    Request((byte)(i + (ReverseLever() ? 11 : 4)));
             }
 
             gates[i].text = !linked ? "СВЯЗЬ" : i == 0 ? modes[flapStop + 1] : (50 * svc.spoiler) + "%";

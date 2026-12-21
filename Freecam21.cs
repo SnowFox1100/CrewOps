@@ -3,17 +3,17 @@ using UnityEngine.InputSystem;
 using Mayday;
 
 public static partial class CrewOps {
- static bool freecam,cameraQueued;
+ static bool freecam,cameraQueued,cameraLocked;
  static float flySpeed=4f,flyYaw,flyPitch;
  static Vector3 flyPosition;
  static Quaternion flyRotation;
  static Camera flyCamera;
  static PlayerNet flyPlayer;
  public static bool CameraBlocksInput(bool blocked){
-  return blocked || (freecam && PhotoMode.Active && flyPlayer && flyCamera);
+  return blocked || (freecam && !cameraLocked && PhotoMode.Active && flyPlayer && flyCamera);
  }
  static void EndFreecam(){
-  cameraQueued=false;
+  cameraQueued=cameraLocked=false;
   bool restore=freecam;
   freecam=false;
   flyCamera=null;flyPlayer=null;
@@ -63,6 +63,12 @@ public static partial class CrewOps {
   if(MenuUp || UIState.BlocksGameplay || !Application.isFocused)return;
   if(cameraQueued && Camera.main)BeginFreecam(Camera.main);
   if(!freecam || k==null)return;
+  if(!InPilotSeat())cameraLocked=false;
+  else if(k.f11Key.wasPressedThisFrame){
+   cameraLocked=!cameraLocked;
+   if(cameraLocked)hideKeys=false;
+  }
+  if(cameraLocked)return;
   var mouse=Mouse.current;
   if(mouse!=null){
    Vector2 delta=mouse.delta.ReadValue();

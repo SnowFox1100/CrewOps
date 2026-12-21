@@ -105,6 +105,7 @@ public static partial class CrewOps
             Hint(key, i == 9 ? "Сбросить ввод" : i == 11 ? "Подтвердить код" : "Ввести " + key.name);
             if (GameInput.InteractDown)
             {
+                Sfx.Play("button_press",key.position,.8f,i==9?.96f:1.04f);
                 errorUntil = 0;
                 if (i != 11)
                     entered = DeckRules.KeyInput(entered, i);

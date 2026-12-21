@@ -42,7 +42,7 @@ public static partial class CrewOps
 
     public static float Boost(float value, int slot)
     {
-        return EnabledLamp(slot < 2 ? slot : slot < 4 ? 2 : 3) ? value : 0;
+        return EnabledLamp(slot < 2 ? slot : slot < 4 ? 2 : 3) ? value * (slot == 2 ? 5f : 1f) : 0;
     }
 
     public static float SwitchLight(float value, Light l)
@@ -50,7 +50,7 @@ public static partial class CrewOps
         if (!outside || !l)
             return value;
         int i = l == outside.beaconLight || l == outside.beaconBellyLight ? 0 : l == outside.navLeftLight || l == outside.navRightLight ? 2 : l == outside.landingLeftLight || l == outside.landingRightLight ? 3 : 1;
-        return EnabledLamp(i) ? value : 0;
+        return EnabledLamp(i) ? value * (l == outside.navLeftLight ? 2.5f : 1f) : 0;
     }
 
     static void MountCockpit()

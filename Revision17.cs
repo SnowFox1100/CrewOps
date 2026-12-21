@@ -56,17 +56,18 @@ public static partial class CrewOps {
  }
  static void ServiceWatch(){
   if(svc.work==0){technician=null;return;}
-  if(!Parked()||!NearPorts(technician)||!HasHose(technician)){
+  if(!serviceOpen||!Parked()||!NearPorts(technician)||!HasHose(technician)){
    svc.work=0;technician=null;refreshState=0;
   }
  }
  static void GroundPanel(){
   ports=Node(aircraft.transform,"Ground service",Vector3.zero);
-  // Lower starboard fuselage. Local -Z faces out and down, the long edge runs fore/aft.
-  ports.position=new Vector3(1.02f,1.145f,2.95f);
-  ports.rotation=Quaternion.LookRotation(new Vector3(-.56f,.8285f,0),new Vector3(.8285f,.56f,0));
+  // Match the flat underside of Wing_R at the fuselage seam. The skin
+  // drops 36.8 mm per metre along Z between the two panel ends.
+  ports.position=new Vector3(1.635f,1.2939f,3f);
+  ports.rotation=Quaternion.LookRotation(new Vector3(0,1,.0368f),Vector3.right);
   ports.localScale=Vector3.one*.76f;
-  Box(ports,new Vector3(0,-.045f,.226f),new Vector3(1.11f,.39f,.40f),metal);
+  BuildServiceHatch();
  }
  static Transform[] brakeLeaves=new Transform[2];
  static void FitBrake(int i){
@@ -117,7 +118,7 @@ public static partial class CrewOps {
   }
   if(Time.unscaledTime>=nextPaint){
    nextPaint=Time.unscaledTime+.15f;
-   SyncPaint(0);SyncPaint(1);
+   SyncPaint(0);SyncPaint(1);SyncHatchPaint();
   }
  }
 }

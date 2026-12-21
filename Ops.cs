@@ -9,7 +9,7 @@ using Mayday.Flight;
 
 public static partial class CrewOps
 {
-    const string ModVersion = "0.26";
+    const string ModVersion = "0.27";
     static bool MenuUp
     {
         get
@@ -68,7 +68,6 @@ public static partial class CrewOps
 
             focus = null;
             hintText = null;
-            inSeat = PlayerNet.Local && PlayerNet.Local.CurrentSeat is PilotSeat;
             try
             {
                 Shortcuts();
@@ -285,8 +284,6 @@ public static partial class CrewOps
         var w = WorldManager.Instance;
         if (!w)
             return;
-        if (!freecam)
-            PilotHelp();
         if (!MenuUp)
             return;
         if (!drawn)

@@ -64,6 +64,7 @@ public static partial class CrewOps
 
     public static void Extend(ExteriorAnimator rig, float setting)
     {
+        UpdateTailNav(rig);
         float t = Mathf.Clamp01(setting * .5f);
         for (int i = 0; i < 2; i++)
         {
@@ -88,8 +89,8 @@ public static partial class CrewOps
     static void BuildPorts()
     {
         GroundPanel();
-        Box(ports, new Vector3(0, 0, .098f), new Vector3(1.13f, .48f, .19f), new Color(.23f, .27f, .28f));
-        Box(ports, Vector3.zero, new Vector3(1.17f, .52f, .09f), new Color(.065f, .10f, .13f));
+        // 0.76 scale: 2 mm plate, raised sockets under the curved cowl.
+        Box(ports, new Vector3(0,0,-.0013f), new Vector3(2*HatchHalfWidth,2*HatchHalfHeight,.0026f), new Color(.065f,.10f,.13f));
         var colors = new[]
         {
             new Color(.04f, .63f, .99f),
@@ -99,18 +100,18 @@ public static partial class CrewOps
         for (int i = 0; i < 3; i++)
         {
             float x = (i - 1) * .38f;
-            var socket = Node(ports, names[i], new Vector3(x, -.035f, -.062f));
-            var ring = Box(socket, Vector3.zero, new Vector3(.21f, .048f, .21f), colors[i], PrimitiveType.Cylinder);
+            var socket = Node(ports, names[i], new Vector3(x, -.035f, -.015f));
+            var ring = Box(socket, Vector3.zero, new Vector3(.21f, .013f, .21f), colors[i], PrimitiveType.Cylinder);
             ring.localRotation = Quaternion.Euler(90, 0, 0);
-            var cap = Box(socket, new Vector3(0, 0, -.055f), new Vector3(.15f, .032f, .15f), Color.gray, PrimitiveType.Cylinder);
+            var cap = Box(socket, new Vector3(0,0,-.024f), new Vector3(.15f,.012f,.15f), Color.gray, PrimitiveType.Cylinder);
             cap.localRotation = ring.localRotation;
-            Box(socket, new Vector3(0, 0, -.097f), new Vector3(.14f, .038f, .04f), colors[i]);
-            bars[i] = Box(ports, new Vector3(x, -.19f, -.05f), new Vector3(.3f, .03f, .012f), colors[i]);
+            Box(socket, new Vector3(0,0,-.040f), new Vector3(.14f,.038f,.010f), colors[i]);
+            bars[i] = Box(ports, new Vector3(x, -.19f, -.0032f), new Vector3(.3f, .03f, .001f), colors[i]);
             labels[i] = Mark(ports, names[i], .37f, .071f);
             labels[i].enableAutoSizing = true;
             labels[i].fontSizeMin = .24f;
             labels[i].fontSizeMax = .48f;
-            labels[i].transform.localPosition = new Vector3(x, .159f, -.064f);
+            labels[i].transform.localPosition = new Vector3(x, .159f, -.004f);
         }
 
         Debug.Log("[CrewOps] service ports " + ports.position);
@@ -185,14 +186,15 @@ public static partial class CrewOps
         UpdateFlightDeck(cam.transform, accessible);
         if (!ports)
             return;
-        var hit = Aim(ports, cam.transform, -.14f);
+        if (!UpdateServiceHatch(local, cam.transform)) return;
+        var hit = Aim(ports, cam.transform, -.055f);
         for (int i = 0; i < 3; i++)
         {
             float value = i == 0 ? svc.water : i == 1 ? svc.waste : svc.hyd;
             float x = (i - 1) * .38f;
             bool over = Mathf.Abs(hit.x - x) < .177f && Mathf.Abs(hit.y) < .22f && !MenuUp && !GameInput.Blocked && NearPorts(local);
-            bars[i].localScale = new Vector3(.003f * value, .03f, .012f);
-            bars[i].localPosition = new Vector3(x - .15f + .0015f * value, -.19f, -.05f);
+            bars[i].localScale = new Vector3(.003f * value, .03f, .001f);
+            bars[i].localPosition = new Vector3(x - .15f + .0015f * value, -.19f, -.0032f);
             labels[i].text = !linked ? "СВЯЗЬ" : (over && !Parked() ? "ТОРМ." : svc.work == i + 1 ? "СТОП" : names[i]) + " " + value.ToString("0") + "%";
             if (over)
                 Hint(ports.Find(names[i]), !Parked() ? "Включите стояночный тормоз" : !HasHose(local) ? "Возьмите шланг топливозаправщика" : svc.work == i + 1 ? "Остановить обслуживание" : i == 0 ? "Заправить воду" : i == 1 ? "Откачать отходы" : "Обслужить гидравлику");
