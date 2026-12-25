@@ -24,6 +24,7 @@ public static partial class CrewOps
         return t;
     }
 
+    static Transform gaugePanel;
     static Renderer gearUpLamp, gearDownLamp;
 
     static Renderer GearLens(float y)
@@ -33,16 +34,17 @@ public static partial class CrewOps
         return lens.GetComponent<Renderer>();
     }
 
-    static Renderer[] scopes;
+
 
     static void MountMainPanel()
     {
-        var radars = new System.Collections.Generic.List<Renderer>();
+
         var center = Node(housing, "Центральная панель", Vector3.zero);
+        gaugePanel = center;
         center.position = new Vector3(Dashboard.X, Dashboard.Y, Dashboard.Z);
         center.rotation = Quaternion.identity;
-        Box(center, new Vector3(0, 0, .032f), new Vector3(CenterWidth, Dashboard.Height, Dashboard.Depth), metal);
-        Box(center, new Vector3(DisplayLayout.CenterX - Dashboard.X, DisplayLayout.CenterY - Dashboard.Y, DisplayLayout.CenterZ - Dashboard.Z + .059f), new Vector3(.56f, .324f, .023f), Color.black);
+        Box(center, Vector3.zero, new Vector3(CenterWidth, Dashboard.Height, Dashboard.Depth), metal);
+        Box(center, new Vector3(DisplayLayout.CenterX - Dashboard.X, DisplayLayout.CenterY - Dashboard.Y, -(Dashboard.Depth + DisplayLayout.BezelDepth)/2), new Vector3(.56f, .324f, DisplayLayout.BezelDepth), Color.black);
         gearPlate = Plate("Шасси", new Vector3(Dashboard.GearX, Dashboard.GearY, Dashboard.GearZ), 0, Dashboard.GearWidth, Dashboard.GearHeight, Dashboard.SelectorX);
         LabelAt(gearPlate, "УБР", .082f, Dashboard.LampY, .09f, .028f);
         LabelAt(gearPlate, "ВЫП", .082f, -Dashboard.LampY, .09f, .028f);
@@ -55,7 +57,7 @@ public static partial class CrewOps
         brake = Node(parkPlate, "Ручка", new Vector3(Pedestal.HandleX, 0, 0));
         Box(brake, new Vector3(0, 0, .039f), new Vector3(.019f, .019f, .088f), Color.gray);
         Box(brake, Vector3.zero, new Vector3(.133f, .074f, .028f), new Color(.19f, .21f, .23f));
-        Mark(brake, "ТОРМОЗ", .122f, .026f).transform.localPosition = new Vector3(0, 0, -.016f);
+        Mark(brake, "ТОРМОЗ", .122f, .026f).transform.localPosition = new Vector3(0, 0, -.014f - LabelGap);
         MountBrakeLight();
         foreach (var t in panel.transform.root.GetComponentsInChildren<Transform>(true))
         {
@@ -89,15 +91,6 @@ public static partial class CrewOps
 
             if (t.parent && t.parent.name == "InstrumentPanel")
             {
-                if (n == "RadarScope_L" || n == "RadarScope_R")
-                {
-                    t.position = new Vector3(n.EndsWith("_L") ? -Dashboard.RadarX : Dashboard.RadarX, Dashboard.RadarY, Dashboard.RadarZ);
-                    t.localScale = Vector3.one * Dashboard.RadarScale;
-                    var socket = Box(center, Vector3.zero, new Vector3(.358f, .104f, .358f), metal, PrimitiveType.Cylinder);
-                    socket.position = t.position + Vector3.forward * .109f;
-                    socket.rotation = Quaternion.Euler(90, 0, 0);
-                }
-
                 if (n.StartsWith("FaultLamp_") && n.Length == 12)
                 {
                     int index = n[11] - '1' + (n[10] == 'R' ? 3 : 0);
@@ -106,7 +99,7 @@ public static partial class CrewOps
                         float x = MainShiftX + (index - 2.5f) * Dashboard.FaultStep;
                         t.position = new Vector3(x, Dashboard.FaultY, Dashboard.FaultZ);
                         t.localScale = Vector3.one * Dashboard.FaultScale;
-                        Mark(center, (index + 1).ToString(), .026f, .027f).transform.localPosition = new Vector3(x - Dashboard.X - .056f, Dashboard.FaultY - Dashboard.Y + .001f, Dashboard.FaultZ - Dashboard.Z - .026f);
+                        Mark(center, (index + 1).ToString(), .026f, .027f).transform.localPosition = new Vector3(x - Dashboard.X - .056f, Dashboard.FaultY - Dashboard.Y + .001f, -Dashboard.Depth/2 - LabelGap);
                     }
                 }
 
@@ -117,7 +110,7 @@ public static partial class CrewOps
                 }
 
                 if (n.StartsWith("ANCHOR_Plate_fuel") || n.StartsWith("ANCHOR_Plate_speed_L"))
-                    t.position = new Vector3(n.Contains("fuel") ? Dashboard.FuelX : Dashboard.SpeedX, Dashboard.GaugeY - .102f, Dashboard.GaugeZ - .006f);
+                    t.position = new Vector3(n.Contains("fuel") ? Dashboard.FuelX : Dashboard.SpeedX, Dashboard.GaugeY - .102f, Dashboard.Face - LabelGap);
             }
 
             if (n == "ManualPocket_R")
@@ -127,7 +120,7 @@ public static partial class CrewOps
             }
 
             if (n == "RadarScope_L" || n == "RadarScope_R")
-                radars.AddRange(t.GetComponentsInChildren<Renderer>(true));
+                t.gameObject.SetActive(false);
             if (n == "GearButton" || n == "Handbrake")
             {
                 foreach (var r in t.GetComponentsInChildren<Renderer>(true))
@@ -139,7 +132,7 @@ public static partial class CrewOps
             FitExteriorPart(t, n);
         }
 
-        scopes = radars.ToArray();
+
         Beam(aircraft.transform, -1, false);
         Beam(aircraft.transform, 1, false);
     }
@@ -148,10 +141,6 @@ public static partial class CrewOps
     {
         StowNose();
         bool failed = NavScreenFault.Instance && NavScreenFault.Instance.Broken;
-        if (scopes != null)
-            foreach (var r in scopes)
-                if (r)
-                    r.forceRenderingOff = failed;
         if (!Avionics)
         {
             armed = false;
@@ -182,17 +171,29 @@ public static partial class CrewOps
             Paint(gearDownLamp, T.BatteryOn && T.GearPosition > .97f ? Color.green : metal);
         if (!accessible || MenuUp || GameInput.Blocked)
             return;
+        var point = Aim(gaugePanel, view, Dashboard.GaugeZ - Dashboard.Z - .02f);
+        float dy = point.y + Dashboard.Y - Dashboard.GaugeY;
+        float dx = point.x + Dashboard.X;
+        bool fuel = Mathf.Abs(dx - Dashboard.FuelX) < .083f;
+        float delta = dx - (fuel ? Dashboard.FuelX : Dashboard.SpeedX);
+        if (delta*delta + dy*dy < .083f*.083f)
+        {
+            float value = fuel ? T.TotalFuel : T.Airspeed * 1.94384449f;
+            int rounded = 10 * Mathf.FloorToInt(Mathf.Max(0,value)/10 + .5f);
+            gaugeReading = rounded + (fuel ? Tr(" л") : " KT");
+            Hint(gaugePanel,gaugeReading);
+        }
         var g = Aim(gearPlate, view, Dashboard.GearAimZ);
         var b = Aim(parkPlate, view, brake.localPosition.z);
         if (Mathf.Abs(g.x - Dashboard.SelectorX) < Dashboard.GearHalfWidth && Mathf.Abs(g.y) < Dashboard.GearHalfHeight)
         {
-            Hint(selector, down ? "Убрать шасси" : "Выпустить шасси");
+            Hint(selector, down ? Tr("Убрать шасси") : Tr("Выпустить шасси"));
             if (GameInput.InteractDown)
                 Request(14);
         }
         else if (Mathf.Abs(b.x - Pedestal.HandleX) < Pedestal.BrakeHalfWidth && Mathf.Abs(b.y) < Pedestal.BrakeHalfHeight)
         {
-            Hint(brake, on ? "Снять со стояночного тормоза" : "Включить стояночный тормоз");
+            Hint(brake, on ? Tr("Снять со стояночного тормоза") : Tr("Включить стояночный тормоз"));
             if (GameInput.InteractDown)
                 Request(15);
         }

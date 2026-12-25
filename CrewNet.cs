@@ -5,7 +5,7 @@ using UnityEngine;
 using System.Collections.Generic;
 public static partial class CrewOps {
  public struct Action10:NetworkMessage{public byte id;public string entry;}
- public struct State10:NetworkMessage{public byte day,water,waste,hyd,mode,speed,work;public byte latch,lamps,settings,pitchTrim;public double music;public string code;}
+ public struct State10:NetworkMessage{public ulong warnings;public byte day,water,waste,hyd,mode,speed,work;public byte latch,lamps,settings,pitchTrim;public double music;public string code;}
  static HashSet<NetworkConnectionToClient> listeners=new HashSet<NetworkConnectionToClient>();
  static bool linked;
  static float refreshState,nextHello,lastState;
@@ -27,8 +27,8 @@ public static partial class CrewOps {
   listeners.Clear();
   Writer<Action10>.write=(w,v)=>{w.WriteByte(v.id);if(v.id==36)w.WriteString(v.entry);};
   Reader<Action10>.read=r=>{byte id=r.ReadByte();return new Action10{id=id,entry=id==36?r.ReadString():null};};
-  Writer<State10>.write=(w,v)=>{w.WriteByte(v.water);w.WriteByte(v.waste);w.WriteByte(v.hyd);w.WriteByte(v.mode);w.WriteByte(v.speed);w.WriteByte(v.work);w.WriteByte(v.latch);w.WriteByte(v.lamps);w.WriteDouble(v.music);w.WriteByte(v.day);w.WriteByte(v.settings);w.WriteByte(v.pitchTrim);w.WriteString(v.code);};
-  Reader<State10>.read=r=>new State10{water=r.ReadByte(),waste=r.ReadByte(),hyd=r.ReadByte(),mode=r.ReadByte(),speed=r.ReadByte(),work=r.ReadByte(),latch=r.ReadByte(),lamps=r.ReadByte(),music=r.ReadDouble(),day=r.ReadByte(),settings=r.ReadByte(),pitchTrim=r.ReadByte(),code=r.ReadString()};
+  Writer<State10>.write=(w,v)=>{w.WriteByte(v.water);w.WriteByte(v.waste);w.WriteByte(v.hyd);w.WriteByte(v.mode);w.WriteByte(v.speed);w.WriteByte(v.work);w.WriteByte(v.latch);w.WriteByte(v.lamps);w.WriteDouble(v.music);w.WriteByte(v.day);w.WriteByte(v.settings);w.WriteByte(v.pitchTrim);w.WriteString(v.code);w.WriteULong(v.warnings);};
+  Reader<State10>.read=r=>new State10{water=r.ReadByte(),waste=r.ReadByte(),hyd=r.ReadByte(),mode=r.ReadByte(),speed=r.ReadByte(),work=r.ReadByte(),latch=r.ReadByte(),lamps=r.ReadByte(),music=r.ReadDouble(),day=r.ReadByte(),settings=r.ReadByte(),pitchTrim=r.ReadByte(),code=r.ReadString(),warnings=r.Remaining>=8?r.ReadULong():0};
   if(NetworkServer.active)NetworkServer.ReplaceHandler<Action10>((c,v)=>{
    if(!c.identity||!aircraft)return;
    listeners.Add(c);ApplyAction(c.identity.GetComponent<PlayerNet>(),v.id,v.entry);
@@ -36,6 +36,7 @@ public static partial class CrewOps {
   if(NetworkClient.active)NetworkClient.ReplaceHandler<State10>(v=>{
    if(NetworkServer.active||v.mode>3||v.speed>2||v.work>3)return;
    if(seenDay!=v.day){seenDay=v.day;ResetLocalDeck();}
+   remoteWarnings=v.warnings;
    armed=(v.settings&1)!=0;fine=(v.settings&2)!=0;realism=(v.settings>>2)&1;
    serviceOpen=(v.settings&8)!=0;
    trim=DeckRules.TrimValue(v.pitchTrim);
@@ -81,6 +82,10 @@ public static partial class CrewOps {
    if(id>=26&&id<=28)trim=id==27?0:Mathf.Clamp(trim+(id-27)*.02f,-.2f,.2f);
    if(id==29)fine=!fine;
    if(id==30)realism=1-realism;
+   if(id==38){
+    lights^=32;
+    ControlSound(user,deckSwitch==null?overhead:deckSwitch.root,"switch_click",EnabledLamp(5));
+   }
    if(id>=20&&id<=24){
     int lamp=id-20;
     lights^=(byte)(1<<lamp);
@@ -123,7 +128,7 @@ public static partial class CrewOps {
   if(Time.unscaledTime<refreshState)return;
   refreshState=Time.unscaledTime+.12f;
   listeners.RemoveWhere(c=>!c.isReady||!c.identity);
-  foreach(var c in listeners)if(c.isReady&&c.identity)c.Send(new State10{code=doorCode,day=daySerial,settings=(byte)((armed?1:0)|(fine?2:0)|(realism<<2)|(serviceOpen?8:0)),pitchTrim=DeckRules.TrimCode(trim),water=(byte)svc.water,waste=(byte)svc.waste,hyd=(byte)svc.hyd,work=svc.work,lamps=lights,latch=(byte)(locked?1:0),music=started,mode=svc.mode,speed=svc.spoiler});
+  foreach(var c in listeners)if(c.isReady&&c.identity)c.Send(new State10{warnings=safety.Warnings,code=doorCode,day=daySerial,settings=(byte)((armed?1:0)|(fine?2:0)|(realism<<2)|(serviceOpen?8:0)),pitchTrim=DeckRules.TrimCode(trim),water=(byte)UnityEngine.Mathf.CeilToInt(svc.water),waste=(byte)svc.waste,hyd=(byte)svc.hyd,work=svc.work,lamps=lights,latch=(byte)(locked?1:0),music=started,mode=svc.mode,speed=svc.spoiler});
  }
 }
 

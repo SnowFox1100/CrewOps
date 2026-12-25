@@ -41,7 +41,7 @@ public static partial class CrewOps
         {
             musicKey = Node(overhead, "Музыка", new Vector3(Roof.MusicX, Roof.MusicY, Roof.MusicZ));
             Box(musicKey, Vector3.zero, new Vector3(.101f, .075f, .036f), new Color(.12f, .1f, .095f));
-            Box(musicKey, new Vector3(0, 0, -.038f), new Vector3(.097f, .05f, .027f), new Color(.88f, .045f, .017f));
+            Box(musicKey, new Vector3(0, 0, -.0225f), new Vector3(.097f, .05f, .010f), new Color(.88f, .045f, .017f));
             songText = Mark(musicKey, "ВКЛ", .096f, .017f);
             songText.transform.localPosition = new Vector3(0, 0, Roof.MusicFace);
             speaker = musicKey.gameObject.AddComponent<AudioSource>();
@@ -55,7 +55,7 @@ public static partial class CrewOps
         var hit = Aim(musicKey, view, Roof.MusicFace);
         if (accessible && !MenuUp && DeckRules.MusicInReach(Vector3.Distance(view.position, musicKey.position)) && Mathf.Abs(hit.x) < Roof.MusicHalfWidth && Mathf.Abs(hit.y) < Roof.MusicHalfHeight)
         {
-            Hint(musicKey, started > 0 ? "Остановить музыку" : "Музыка • включить музыку");
+            Hint(musicKey, started > 0 ? Tr("Остановить музыку") : Tr("Музыка • включить музыку"));
             if (GameInput.InteractDown)
                 Request(8);
         }
@@ -91,19 +91,38 @@ public static partial class CrewOps
             }
         }
 
-        songText.text = started > 0 ? "СТОП" : "ВКЛ";
+        songText.text = started > 0 ? Tr("СТОП") : Tr("ВКЛ");
     }
 
     static void MountMasterSwitches()
     {
-        foreach (var sw in UnityEngine.Object.FindObjectsByType<CockpitSwitches>(FindObjectsSortMode.None))
+        var switches = UnityEngine.Object.FindObjectsByType<CockpitSwitches>(FindObjectsSortMode.None);
+        var master = System.Array.Find(switches, s => s.name == "Toggle_Ready1");
+        var lens = master ? master.transform.Find("Lamp_Ready1") : null;
+        if (lens)
+            lens.localPosition = new Vector3(0, .031f / Roof.LampSize, lens.localPosition.z);
+        foreach (var sw in switches)
         {
             int id = (int)sw.kind;
+            if (master && sw.bat)
+            {
+                var parent = sw.transform.parent;
+                float scale = overhead.lossyScale.x * Roof.LampSize;
+                sw.transform.localScale = Vector3.one * (parent ? scale / parent.lossyScale.x : scale);
+                sw.bat.localScale = master.bat.localScale;
+                sw.bat.localPosition = master.bat.localPosition;
+                foreach (Transform child in sw.transform)
+                {
+                    if (!lens || !child.name.StartsWith("Lamp_")) continue;
+                    child.localPosition = lens.localPosition;
+                    child.localScale = lens.localScale;
+                }
+            }
             sw.range = Mathf.Max(sw.range, 3.15f);
             if (id >= 2 && id <= 5)
                 MoveControl(sw.transform, overhead, (id - 3.5f) * Roof.MasterPitch, Roof.MasterY, "МАСТЕР " + (id - 1), .081f);
             else
-                MoveControl(sw.transform, overhead, id == 0 ? Roof.WiperX : Roof.CabinLightX, Roof.SwitchY, id == 0 ? "ЩЁТКИ" : "СВЕТ САЛОН", .11f);
+                MoveControl(sw.transform, overhead, id == 0 ? Roof.WiperX : Roof.CabinLightX, id == 0 ? Roof.SwitchY : Roof.BeltY, id == 0 ? "ЩЁТКИ" : "СВЕТ САЛОН", .11f);
         }
     }
 }

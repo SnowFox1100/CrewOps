@@ -2,6 +2,72 @@ using System;
 class DeckTests {
  static void Check(bool ok){if(!ok)throw new Exception("Deck rules");}
  static void Main(){
+  Check(FlightSafety.BeltRequired(true,true,true,0,0,0,true,0));
+  Check(FlightSafety.BeltRequired(true,false,false,8,0,0,true,0));
+  Check(FlightSafety.BeltRequired(false,false,false,55,250,50,false,3));
+  Check(FlightSafety.BeltRequired(false,false,false,50,400,55,false,-1));
+  Check(FlightSafety.BeltRequired(false,false,false,45,140,45,true,-1));
+  Check(!FlightSafety.BeltRequired(false,false,false,70,600,70,false,0));
+  Check(!FlightSafety.BeltRequired(true,false,true,0,0,0,true,0));
+  Check(FlightSafety.AtStand(false,false,false,true,true,0));
+  Check(FlightSafety.AtStand(false,true,false,false,false,0));
+  Check(!FlightSafety.AtStand(true,true,true,true,true,0));
+  Check(!FlightSafety.AtStand(false,false,false,false,true,0));
+  var fines=new FlightSafety();
+  // Short ground roll, then lift-off before the warning has expired.
+  for(int n=0;n<21;n++){
+   bool air=n>=2;
+   bool required=fines.BeltPhase(1,!air,air,false,35,true);
+   Check(required);
+   Check(fines.Step(1,1,31,!air,air,false,false,required,false)==(n==19?FlightSafety.Belts:0));
+  }
+  fines.Reset();
+  Check(!fines.BeltPhase(1,false,false,false,6,true));
+  Check(fines.BeltPhase(1,true,false,false,22,true));
+  Check(!fines.BeltPhase(1,true,false,false,18,false));
+  Check(fines.BeltPhase(1,false,true,false,40,true));
+  Check(fines.BeltPhase(24,false,true,false,40,true));
+  Check(!fines.BeltPhase(1,false,true,false,60,true));
+  Check(fines.BeltPhase(1,false,true,true,40,false));
+  Check(fines.BeltPhase(1,true,false,false,22,false));
+  Check(!fines.BeltPhase(1,false,false,false,7,false));
+  for(int i=0;i<5;i++){
+   fines.Reset();
+   int missing=31^(1<<i);
+   Check(fines.Step(4,1,missing,true,false,false,false,false,true)==0);
+   Check(fines.Step(1,1,31,true,false,false,false,false,true)==0 && fines.Warnings==0);
+   Check(fines.Step(20,1,missing,true,false,false,false,false,true)==(i<3?FlightSafety.Signals:FlightSafety.RunwayLights));
+  }
+  fines.Reset();
+  Check(fines.Step(19,0,2,false,false,false,true,false,false)==0);
+  Check(FlightSafety.Tenths(fines.Warnings,3)==10);
+  Check(fines.Step(.5f,0,0,false,false,false,true,false,false)==0 && fines.Warnings==0);
+  Check(fines.Step(19,0,2,false,false,false,true,false,false)==0);
+  Check(fines.Step(1,0,10,false,false,false,true,false,false)==FlightSafety.StandStrobe);
+  Check(FlightSafety.Tenths(fines.Warnings,2)==190 && FlightSafety.Tenths(fines.Warnings,3)==0);
+  fines.Reset();
+  Check(fines.Step(2,1,0,true,false,false,false,true,false)==0);
+  Check(fines.Step(1,1,31,true,false,false,false,true,true)==0);
+  Check(fines.Step(20,1,0,true,false,false,false,true,false)==(FlightSafety.Signals|FlightSafety.RunwayLights|FlightSafety.Belts));
+  Check(fines.Step(20,1,0,false,true,true,false,false,false)==0);
+  Check(fines.Step(20,1,10,false,false,false,true,false,false)==(FlightSafety.Dazzle|FlightSafety.StandStrobe));
+  Check(fines.Step(20,2,10,false,false,false,true,false,false)==0);
+  Check(fines.Step(20,2,7,false,true,false,false,false,false)==0);
+  Check(fines.Step(20,2,7,false,true,true,false,false,true)==FlightSafety.RunwayLights);
+  fines.Reset();
+  Check(fines.Step(20,2,0,false,true,false,false,false,true)==FlightSafety.Signals);
+  fines.Reset();
+  Check(fines.Step(.02f,3,0,false,false,false,false,false,true,true)==0);
+  Check(FlightSafety.Tenths(fines.Warnings,5)==200);
+  Check(fines.Step(19,3,16,false,false,false,false,false,true,true)==0 && fines.Warnings==0);
+  Check(fines.Step(20,3,0,false,false,false,false,false,true,true)==FlightSafety.TaxiLights);
+  Check(fines.Step(.02f,3,0,true,false,false,false,false,true)==0);
+  Check(FlightSafety.Tenths(fines.Warnings,0)==200 && FlightSafety.Tenths(fines.Warnings,1)==200);
+  Check(fines.Step(.02f,3,31,false,true,false,false,false,true,false,true,false,false)==FlightSafety.OffTakeoff);
+  Check(fines.Step(.02f,3,31,false,true,false,false,false,true,false,true,false,false)==0);
+  Check(fines.Step(.02f,3,31,false,false,false,false,false,true,false,false,true,false)==FlightSafety.OffLanding);
+  Check(fines.Step(.02f,4,31,false,true,false,false,false,true,false,true,false,true)==0);
+  Check(fines.Step(.02f,4,31,true,false,false,false,false,true,false,false,true,true)==0);
   float v;
   Check(DeckRules.SpeedCue(true,false,0,0,0,0,38,70,45,out v)=="TO" && v==38);
   Check(DeckRules.SpeedCue(true,true,28,0,0,0,38,70,45,out v)=="TAXI" && v==5);

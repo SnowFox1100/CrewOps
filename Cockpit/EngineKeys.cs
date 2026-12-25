@@ -107,7 +107,7 @@ public static partial class CrewOps
             bool stop = e.Running;
             if (e.State == EngineState.Starting || e.State == EngineState.Dead)
             {
-                Hint(key, "Двигатель " + (i + 1) + (e.State == EngineState.Starting ? " • запуск" : " • неисправен"));
+                Hint(key, Tr("Двигатель ") + (i + 1) + (e.State == EngineState.Starting ? Tr(" • запуск") : Tr(" • неисправен")));
                 holdingKey = -1;
                 continue;
             }
@@ -116,7 +116,7 @@ public static partial class CrewOps
             if (duration <= 0)
             {
                 holdingKey = -1;
-                Hint(key, (stop ? "Остановить" : "Запустить") + " двигатель " + (i + 1));
+                Hint(key, (stop ? Tr("Остановить") : Tr("Запустить")) + Tr(" двигатель ") + (i + 1));
                 if (GameInput.InteractDown)
                     Request(DeckRules.KeyCommand(i, stop));
                 continue;
@@ -132,7 +132,7 @@ public static partial class CrewOps
             bool held = holdingKey == i && keyStop == stop && GameInput.InteractHeld;
             if (held)
                 keyTime += Time.deltaTime;
-            Hint(key, (stop ? "Остановить" : "Запустить") + " двигатель " + (i + 1) + (held ? " • " + Mathf.Min(100, (int)(100 * keyTime / duration)) + "%" : " • удерживать"));
+            Hint(key, (stop ? Tr("Остановить") : Tr("Запустить")) + Tr(" двигатель ") + (i + 1) + (held ? " • " + Mathf.Min(100, (int)(100 * keyTime / duration)) + "%" : Tr(" • удерживать")));
             if (held && keyTime >= duration)
             {
                 Request(DeckRules.KeyCommand(i, stop));

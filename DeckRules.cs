@@ -1,4 +1,77 @@
 using System;
+public sealed class FlightSafety {
+ public const int Signals=1, RunwayLights=2, Dazzle=4, StandStrobe=8, Belts=16, TaxiLights=32, OffTakeoff=64, OffLanding=128;
+ public const int Count=6;
+ public const float Grace=20f;
+ readonly float[] elapsed=new float[Count];
+ public ulong Warnings {get;private set;}
+ public static int Tenths(ulong warnings,int i){return (int)((warnings>>(8*i))&255);}
+ public static bool AtStand(bool runway,bool guided,bool geometric,bool starting,bool brake,float speed){
+  return !runway && (guided || geometric || (starting && brake && speed<.5f));
+ }
+ int charged,leg=-1;
+ bool rolling,wasAirborne,approaching;
+ float climbTime;
+
+ public bool BeltPhase(float dt,bool runway,bool airborne,bool landing,float speed,bool power){
+  if(airborne){
+   if(!wasAirborne && (rolling || (speed>10 && !landing))) climbTime=Grace+5;
+   approaching=landing;
+   rolling=false;
+  }else{
+   climbTime=0;
+   if(speed<=10) { rolling=false; approaching=false; }
+   else if(runway && power && !approaching) rolling=true;
+   else if(!power) rolling=false;
+  }
+  wasAirborne=airborne;
+  bool required=rolling || approaching || climbTime>0;
+  climbTime=Math.Max(0,climbTime-dt);
+  return required;
+ }
+
+ // Preserve restraint enforcement. Only the complaint clock is suppressed.
+ public static bool BeltRequired(bool ground,bool runway,bool parked,float speed,float agl,float target,bool gear,float vertical){
+  if(ground)return runway || !parked || speed>1;
+  return target==50 || target==55 || target==45 || agl<120 || (gear && vertical<-.5f);
+ }
+
+ public void Reset(){
+  charged=0;leg=-1;Warnings=0;rolling=wasAirborne=approaching=false;climbTime=0;
+  Array.Clear(elapsed,0,elapsed.Length);
+ }
+
+ public int Step(float dt,int currentLeg,int lamps,bool runway,bool airborne,bool landing,bool stand,bool beltPhase,bool belts,bool taxi=false,bool liftoff=false,bool touchdown=false,bool onStrip=true){
+  if(currentLeg!=leg){
+   // Arrival can advance the leg while the aircraft is still on the same stand.
+   charged=stand ? charged & (Dazzle|StandStrobe) : 0;
+   leg=currentLeg;
+  }
+  int violations=0;
+  if((runway||airborne) && (lamps&7)!=7)violations|=Signals;
+  if((runway||landing) && (lamps&24)!=24)violations|=RunwayLights;
+  if(stand && (lamps&8)!=0)violations|=Dazzle;
+  if(stand && (lamps&2)!=0)violations|=StandStrobe;
+  if((beltPhase||landing) && !belts)violations|=Belts;
+  if(taxi && !runway && !airborne && (lamps&16)==0)violations|=TaxiLights;
+  int due=0;Warnings=0;
+  if(!onStrip){
+   if(liftoff)due|=OffTakeoff;
+   if(touchdown)due|=OffLanding;
+   due&=~charged;
+  }
+  for(int i=0;i<elapsed.Length;i++){
+   int bit=1<<i;
+   if((violations&bit)==0 || (charged&bit)!=0){elapsed[i]=0;continue;}
+   elapsed[i]+=dt;
+   if(elapsed[i]>=Grace)due|=bit;
+   else if(elapsed[i]>0)Warnings|=(ulong)Math.Ceiling((Grace-elapsed[i])*10)<<(8*i);
+  }
+  charged|=due;
+  return due;
+ }
+}
+
 public static class DeckRules {
  public const int CodeLength=16;
  // PlaneFlight.ComputeTargetSpeed returns m/s and zero on the ground.

@@ -39,6 +39,12 @@ public static partial class CrewOps
         return svc.GearTime(normal);
     }
 
+    public static float HydraulicControl(float command) { return command * svc.Authority; }
+    public static float FlapTravel(float step) { return step * svc.ActuatorSpeed; }
+    public static bool KettleReady(bool powered) { return powered && svc.HasWater; }
+    public static bool WaterAvailable() { return svc.HasWater; }
+    public static bool WasteAvailable() { return svc.CanFlush; }
+
     public static float Drag(float normal)
     {
         return svc.Drag(normal);
@@ -172,7 +178,7 @@ public static partial class CrewOps
             Broadcast();
         }
         else
-            svc.brake = Mathf.MoveTowards(svc.brake, svc.spoiler * .5f, dt);
+            svc.MoveSpoilers(dt);
         Spoilers();
         var local = PlayerNet.Local;
         if (!local)
@@ -195,9 +201,9 @@ public static partial class CrewOps
             bool over = Mathf.Abs(hit.x - x) < .177f && Mathf.Abs(hit.y) < .22f && !MenuUp && !GameInput.Blocked && NearPorts(local);
             bars[i].localScale = new Vector3(.003f * value, .03f, .001f);
             bars[i].localPosition = new Vector3(x - .15f + .0015f * value, -.19f, -.0032f);
-            labels[i].text = !linked ? "СВЯЗЬ" : (over && !Parked() ? "ТОРМ." : svc.work == i + 1 ? "СТОП" : names[i]) + " " + value.ToString("0") + "%";
+            labels[i].text = !linked ? Tr("СВЯЗЬ") : (over && !Parked() ? Tr("ТОРМ.") : svc.work == i + 1 ? Tr("СТОП") : Tr(names[i])) + " " + value.ToString("0") + "%";
             if (over)
-                Hint(ports.Find(names[i]), !Parked() ? "Включите стояночный тормоз" : !HasHose(local) ? "Возьмите шланг топливозаправщика" : svc.work == i + 1 ? "Остановить обслуживание" : i == 0 ? "Заправить воду" : i == 1 ? "Откачать отходы" : "Обслужить гидравлику");
+                Hint(ports.Find(names[i]), !Parked() ? Tr("Включите стояночный тормоз") : !HasHose(local) ? Tr("Возьмите шланг топливозаправщика") : svc.work == i + 1 ? Tr("Остановить обслуживание") : i == 0 ? Tr("Заправить воду") : i == 1 ? Tr("Откачать отходы") : Tr("Обслужить гидравлику"));
             if (over && Parked() && HasHose(local) && GameInput.InteractDown)
                 Request((byte)(i + 1));
         }

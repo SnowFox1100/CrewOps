@@ -38,7 +38,7 @@ public static partial class CrewOps
     }
 
     static CockpitToggle[] lightSwitches = new CockpitToggle[5];
-    static CockpitToggle lockSwitch, autopilotSwitch;
+    static CockpitToggle deckSwitch, lockSwitch, autopilotSwitch;
     static Transform callButton;
 
     static CockpitToggle CreateSwitch(CockpitSwitches source, Transform parent, string name, Vector3 pos, float scale)
@@ -83,6 +83,8 @@ public static partial class CrewOps
 
         if (source && source.name == "Toggle_Ready1" && source.bat)
         {
+            deckSwitch = CreateSwitch(source,overhead,"Flight deck light",new Vector3(Roof.DeckLightX,Roof.SwitchY,Roof.FaceZ),Roof.LampSize);
+            LabelAt(overhead,"СВЕТ КАБИНА",Roof.DeckLightX,Roof.SwitchY+Roof.LabelOffset,.12f,.014f);
             for (int i = 0; i < 5; i++)
             {
                 float x = LightX(i);
@@ -90,7 +92,7 @@ public static partial class CrewOps
                 LabelAt(overhead, lampNames[i], x, Roof.LampY + Roof.LightLabelOffset, .061f, .014f);
             }
 
-            lockSwitch = CreateSwitch(source, lockPad, "Замок", new Vector3(0, 0, -.015f), .72f);
+            lockSwitch = CreateSwitch(source, lockPad, "Замок", new Vector3(0, -.034f, -.015f), .62f);
             autopilotSwitch = CreateSwitch(source, front, "АП", new Vector3(0, Glare.ApLeverY, -.009f), Glare.ApScale);
         }
         else

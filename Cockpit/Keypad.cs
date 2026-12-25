@@ -76,14 +76,14 @@ public static partial class CrewOps
         int digit = ready ? DeckRules.DigitIndex(entered) : -1;
         if (digit != lastDigit || digit < 0)
         {
-            digitLine.text = digit == DeckRules.CodeLength ? "16/16  OK" : ready ? (digit + 1).ToString("00") + "/16   " + doorCode[digit] : (open ? "ОТКРЫТО" : "...");
+            digitLine.text = digit == DeckRules.CodeLength ? "16/16  OK" : ready ? (digit + 1).ToString("00") + "/16   " + doorCode[digit] : (open ? Tr("ОТКРЫТО") : "...");
             digitLine.color = locked ? goldInk : Color.green;
             lastDigit = digit;
         }
 
         bool error = Time.unscaledTime < errorUntil;
         inputLine.color = error ? Color.red : Color.cyan;
-        string line = !ready ? null : error ? "НЕВЕРНЫЙ КОД" : entered;
+        string line = !ready ? null : error ? Tr("НЕВЕРНЫЙ КОД") : entered;
         if (line != lastInput)
         {
             lastInput = line;
@@ -102,7 +102,7 @@ public static partial class CrewOps
             var delta = hit - key.localPosition;
             if (Mathf.Abs(delta.x) > EntryPanel.KeyHalfWidth || Mathf.Abs(delta.y) > EntryPanel.KeyHalfHeight)
                 continue;
-            Hint(key, i == 9 ? "Сбросить ввод" : i == 11 ? "Подтвердить код" : "Ввести " + key.name);
+            Hint(key, i == 9 ? Tr("Сбросить ввод") : i == 11 ? Tr("Подтвердить код") : Tr("Ввести ") + key.name);
             if (GameInput.InteractDown)
             {
                 Sfx.Play("button_press",key.position,.8f,i==9?.96f:1.04f);

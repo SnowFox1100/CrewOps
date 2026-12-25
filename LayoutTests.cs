@@ -11,6 +11,16 @@ internal static class LayoutTests
     static void Main()
     {
         Check(PanelScale > 0 && CenterWidth > 0, "panel dimensions");
+        Check(DisplayLayout.FaultPages(0)==1 && DisplayLayout.FaultPages(8)==1 && DisplayLayout.FaultPages(17)==3, "fault pages");
+        Check(DisplayLayout.TapeY(80,80)==0 && DisplayLayout.TapeY(81,80)<0 && DisplayLayout.TapeY(79,80)>0, "speed tape");
+        Check(DisplayLayout.TapeBound(80,0)==-DisplayLayout.TapeLimit && DisplayLayout.TapeBound(0,80)==DisplayLayout.TapeLimit, "tape limits");
+        Check(DisplayLayout.TapeBound(110,55)==DisplayLayout.TapeBound(110,0), "stall zone out of view");
+        Check(DisplayLayout.TapeBound(20,65)>DisplayLayout.TapeBound(20,50), "flap threshold");
+        Check(DisplayLayout.LandingTape(false,false,45) && DisplayLayout.LandingTape(false,false,55) && !DisplayLayout.LandingTape(false,false,50) && !DisplayLayout.LandingTape(true,false,45) && !DisplayLayout.LandingTape(false,true,55), "landing tape");
+        Check(DisplayLayout.TextZ < -DisplayLayout.Depth/2, "text above glass");
+        Check(DisplayLayout.CenterZ + DisplayLayout.TabZ*DisplayLayout.CenterScale < Dashboard.Face - DisplayLayout.BezelDepth, "tabs behind frame");
+        Check(Math.Abs(DisplayLayout.SideZ + (.0015f+DisplayLayout.SideDepth)*DisplayLayout.SideScale - Dashboard.Rear)<.0001f, "PFD gap");
+        Check(Math.Abs(Glare.Z + (Glare.Face+Glare.Depth)*PanelScale - Dashboard.Rear)<.0001f, "AP gap");
         Check(DisplayLayout.TabStep >= DisplayLayout.TabHeight, "tab overlap");
         for (int i = 0; i < 4; i++)
         {
@@ -26,6 +36,8 @@ internal static class LayoutTests
         Check(DisplayLayout.WeatherFraction > 0 && DisplayLayout.WeatherFraction <= 1, "radar height");
         Check(DisplayLayout.WeatherGap > 0, "radar behind glass");
         Check(Math.Abs(Roof.KeyRight - Roof.KeyLeft) >= 2 * Roof.KeyHalfWidth, "key overlap");
+        Check(Roof.CabinLightX < Roof.BeltX && Roof.BeltX==0 && Roof.BeltX < Roof.MusicX, "belt row");
+        Check(Roof.BeltY-Roof.SwitchY > .08f, "deck light clearance");
         var lamps = new[] { Roof.Beacon, Roof.Strobe, Roof.Navigation, Roof.Landing, Roof.Taxi };
         foreach (float x in lamps)
         {

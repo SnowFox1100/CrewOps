@@ -9,6 +9,7 @@ public static partial class CrewOps {
  static byte daySerial,seenDay;
  static void ResetLocalDeck(){
   technician=null;trim=0;fine=false;realism=1;armed=hadAir=false;
+  safety.Reset();startingStand=true;remoteWarnings=0;deckPowered=false;
   lights=DeckRules.DefaultLights;locked=false;started=0;SetDoorCode(null);
   serviceOpen=false;
   svc.work=svc.mode=svc.spoiler=0;

@@ -50,7 +50,8 @@ public static partial class CrewOps
         if (!outside || !l)
             return value;
         int i = l == outside.beaconLight || l == outside.beaconBellyLight ? 0 : l == outside.navLeftLight || l == outside.navRightLight ? 2 : l == outside.landingLeftLight || l == outside.landingRightLight ? 3 : 1;
-        return EnabledLamp(i) ? value * (l == outside.navLeftLight ? 2.5f : 1f) : 0;
+        if (i == 1) SetFlashRange(l);
+        return EnabledLamp(i) ? value * (i == 1 ? 5f : l == outside.navLeftLight ? 2.5f : 1f) : 0;
     }
 
     static void MountCockpit()
@@ -73,7 +74,7 @@ public static partial class CrewOps
         front.position = visor.TransformPoint(new Vector3(Glare.ApX, Glare.ApY, Glare.ApZ));
         front.rotation = visor.rotation;
         autopilotInfo = Mark(front, "АП", .142f, .025f);
-        autopilotInfo.transform.localPosition = new Vector3(Glare.ApLabelX, Glare.ApLabelY, -.009f);
+        autopilotInfo.transform.localPosition = new Vector3(Glare.ApLabelX, Glare.ApLabelY, (Glare.Face - Glare.ApZ)*PanelScale - LabelGap);
         foreach (var ctrl in UnityEngine.Object.FindObjectsByType<CockpitControl>(FindObjectsSortMode.None))
         {
             if (ctrl.name == "ApButton")
@@ -133,7 +134,7 @@ public static partial class CrewOps
                 RaycastHit apHit;
                 bool targeted = interactor && object.ReferenceEquals(interactor.Target, apTarget);
                 if (targeted || (aim && aim.Raycast(new Ray(view.position, view.forward), out apHit, apTarget.range)))
-                    Hint(autopilotSwitch.root, aircraft.ApEngaged ? "Выключить автопилот" : "Включить автопилот");
+                    Hint(autopilotSwitch.root, aircraft.ApEngaged ? Tr("Выключить автопилот") : Tr("Включить автопилот"));
             }
         }
 
@@ -143,11 +144,21 @@ public static partial class CrewOps
             callButton.localPosition = new Vector3(0, 0, PublicAddress.IsHolder(PlayerNet.Local.netId) ? Pedestal.CallDown : Pedestal.CallUp);
         if (autopilotInfo)
         {
-            autopilotInfo.text = aircraft.ApEngaged ? "АП  ВКЛ" : "АП  ВЫКЛ";
+            autopilotInfo.text = aircraft.ApEngaged ? Tr("АП  ВКЛ") : Tr("АП  ВЫКЛ");
             autopilotInfo.color = aircraft.ApEngaged ? Color.green : goldInk;
         }
 
         var hit = Aim(overhead, view, Roof.LampHitZ);
+        if (deckSwitch != null && deckSwitch.root)
+        {
+            bool deckOn = EnabledLamp(5);
+            deckSwitch.Show(deckOn);
+            if (accessible && !MenuUp && Mathf.Abs(hit.x-Roof.DeckLightX)<.046f && Mathf.Abs(hit.y-Roof.SwitchY)<.039f)
+            {
+                Hint(deckSwitch.root,Tr(deckOn ? "Выключить свет в кабине" : "Включить свет в кабине"));
+                if (GameInput.InteractDown) Request(38);
+            }
+        }
         for (int i = 0; i < 5; i++)
         {
             bool on = EnabledLamp(i);
@@ -157,7 +168,7 @@ public static partial class CrewOps
             sw.Show(on);
             if (accessible && !MenuUp && Mathf.Abs(hit.x - LightX(i)) < Roof.LampHalfWidth && Mathf.Abs(hit.y - Roof.LampHitY) < Roof.LampHalfHeight)
             {
-                Hint(sw.root, lampTips[i] + (on ? " • выключить" : " • включить"));
+                Hint(sw.root, Tr(lampTips[i]) + (on ? Tr(" • выключить") : Tr(" • включить")));
                 if (GameInput.InteractDown)
                     Request((byte)(20 + i));
             }

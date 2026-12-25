@@ -35,21 +35,21 @@ public static partial class CrewOps
             for (int i = 0; i < 2; i++)
             {
                 communicationLabels[i] = Mark(i == 0 ? callPad : lockPad, "", .215f, .032f);
-                communicationLabels[i].transform.localPosition = new Vector3(0, i == 0 ? .071f : .084f, -.013f);
+                communicationLabels[i].transform.localPosition = new Vector3(0, i == 0 ? .071f : .065f, -.013f);
             }
         }
 
         UpdateCallAndLock(view, accessible);
         EnsureLeverModels(dark);
-        autoSpoiler.text = armed ? "АВТО ВКЛ" : "АВТО ВЫКЛ";
-        autoFlap.text = svc.mode == 0 ? "АВТО ВКЛ" : "АВТО ВЫКЛ";
+        autoSpoiler.text = armed ? Tr("АВТО ВКЛ") : Tr("АВТО ВЫКЛ");
+        autoFlap.text = svc.mode == 0 ? Tr("АВТО ВКЛ") : Tr("АВТО ВЫКЛ");
         var autoHit = Aim(levers, view, Pedestal.AutoFace);
         bool onGrip = OnSpoilerGrip(view);
         bool autoOver = !onGrip && accessible && !MenuUp && Mathf.Abs(Mathf.Abs(autoHit.x) - Pedestal.LeverX) < Pedestal.AutoHalfWidth && Mathf.Abs(autoHit.y - Pedestal.AutoY) < Pedestal.AutoHalfHeight;
         if (autoOver)
         {
             bool flaps = autoHit.x > 0;
-            Hint(levers.Find(flaps ? "Автозакрылки" : "Автощитки"), flaps ? "Автоматическое управление закрылками" : "Автовыпуск щитков при касании");
+            Hint(levers.Find(flaps ? "Автозакрылки" : "Автощитки"), flaps ? Tr("Автоматическое управление закрылками") : Tr("Автовыпуск щитков при касании"));
             if (linked && GameInput.InteractDown)
                 Request((byte)(flaps ? 35 : 25));
         }
@@ -67,12 +67,12 @@ public static partial class CrewOps
             handles[i].localPosition = new Vector3(x, y, over ? Pedestal.HoverZ : Pedestal.RestZ);
             if (accessible && over && !MenuUp && !autoOver)
             {
-                Hint(handles[i], i == 0 ? "Закрылки • " + modes[flapStop + 1] : "Щитки • " + (50 * svc.spoiler) + "%");
+                Hint(handles[i], i == 0 ? Tr("Закрылки • ") + Tr(modes[flapStop + 1]) : Tr("Щитки • ") + (50 * svc.spoiler) + "%");
                 if (GameInput.InteractDown)
                     Request((byte)(i + (ReverseLever() ? 11 : 4)));
             }
 
-            gates[i].text = !linked ? "СВЯЗЬ" : i == 0 ? modes[flapStop + 1] : (50 * svc.spoiler) + "%";
+            gates[i].text = !linked ? Tr("СВЯЗЬ") : i == 0 ? Tr(modes[flapStop + 1]) : (50 * svc.spoiler) + "%";
         }
     }
 
@@ -126,19 +126,19 @@ public static partial class CrewOps
             var latch = Aim(lockPad, view, Pedestal.LockAimZ);
             if (Mathf.Abs(call.x) < Pedestal.CallHalfWidth && Mathf.Abs(call.y) < Pedestal.CallHalfHeight)
             {
-                Hint(callButton, "Громкая связь");
+                Hint(callButton, Tr("Громкая связь"));
                 if (GameInput.InteractDown)
                     Request(6);
             }
-            else if (lockSwitch != null && Mathf.Abs(latch.x) < Pedestal.LockHalfWidth && Mathf.Abs(latch.y) < Pedestal.LockHalfHeight)
+            else if (lockSwitch != null && Mathf.Abs(latch.x) < Pedestal.LockHalfWidth && Mathf.Abs(latch.y + .018f) < Pedestal.LockHalfHeight)
             {
-                Hint(lockSwitch.root, locked ? "Отпереть кабину" : "Запереть закрытую дверь");
+                Hint(lockSwitch.root, locked ? Tr("Отпереть кабину") : Tr("Запереть закрытую дверь"));
                 if (GameInput.InteractDown)
                     Request(10);
             }
         }
 
-        communicationLabels[0].text = !linked ? "ТАБ" : PublicAddress.IsHolder(PlayerNet.Local.netId) ? "ОТБОЙ" : PublicAddress.HolderNetId != 0 ? "ЗАНЯТО" : "ВЫЗОВ";
-        communicationLabels[1].text = locked ? "ЗАПЕРТО" : "ЗАМОК";
+        communicationLabels[0].text = !linked ? Tr("ТАБ") : PublicAddress.IsHolder(PlayerNet.Local.netId) ? Tr("ОТБОЙ") : PublicAddress.HolderNetId != 0 ? Tr("ЗАНЯТО") : Tr("ВЫЗОВ");
+        communicationLabels[1].text = locked ? Tr("ЗАПЕРТО") : Tr("ЗАМОК");
     }
 }

@@ -9,7 +9,7 @@ using Mayday.Flight;
 
 public static partial class CrewOps
 {
-    const string ModVersion = "0.27";
+    const string ModVersion = "0.28";
     static bool MenuUp
     {
         get
@@ -51,6 +51,7 @@ public static partial class CrewOps
     {
         try
         {
+            RefreshLanguage();
             if (!running)
             {
                 running = true;
@@ -67,7 +68,7 @@ public static partial class CrewOps
             }
 
             focus = null;
-            hintText = null;
+            hintText = gaugeReading = null;
             try
             {
                 Shortcuts();
@@ -171,7 +172,8 @@ public static partial class CrewOps
                     1
                 })
                 {
-                    var v = new Vector3(Mathf.Lerp(d.XA, d.XB, i / 11f), .45f, AirportLayout.RunwayZ + s * (AirportLayout.RunwayWidth * .5f + 2));
+                    var v = new Vector3(Mathf.Lerp(d.XA, d.XB, i / 11f), .45f, Airfield.Runway + s * (AirportLayout.RunwayWidth * .5f + 2));
+                    if (Airfield.Paved(d.XB,v.x,v.z)) continue;
                     Box(root, v, new Vector3(.35f, .9f, .35f), amber);
                     Box(root, v + Vector3.up * .35f, new Vector3(.38f, .16f, .38f), Color.white);
                 }
@@ -241,8 +243,13 @@ public static partial class CrewOps
     public static void Book(string[] bodies)
     {
         for (int i = 0; i < notes.Length && i < bodies.Length; i++)
-            if (!string.IsNullOrEmpty(bodies[i]) && !bodies[i].Contains(notes[i]))
-                bodies[i] += "\n" + notes[i];
+        {
+            if (string.IsNullOrEmpty(bodies[i])) continue;
+            string note = Tr(notes[i]);
+            string old = Russian ? English(notes[i]) : notes[i];
+            bodies[i] = bodies[i].Replace("\n" + old, "");
+            if (!bodies[i].Contains(note)) bodies[i] += "\n" + note;
+        }
     }
 
     static bool B(int x, int y, int width, string label)
@@ -284,8 +291,7 @@ public static partial class CrewOps
         var w = WorldManager.Instance;
         if (!w)
             return;
-        if (!MenuUp)
-            return;
+        if (!MenuUp) return;
         if (!drawn)
         {
             drawn = true;
@@ -297,7 +303,7 @@ public static partial class CrewOps
         int left = Math.Max(0, Screen.width - 526);
         if (GUI.Button(new Rect(Screen.width - 164, 8, 150, 34), map ? "CREW OPS " + ModVersion + "  ×" : "CREW OPS " + ModVersion + "  +", GUI.skin.button))
             map = !map;
-        if (PlayerNet.Local && GUI.Button(new Rect(Screen.width - 399, 8, 226, 34), freecam || cameraQueued ? "F9   Вернуться к игроку" : "F9   Свободная камера", GUI.skin.button))
+        if (PlayerNet.Local && GUI.Button(new Rect(Screen.width - 399, 8, 226, 34), freecam || cameraQueued ? Tr("F9   Вернуться к игроку") : Tr("F9   Свободная камера"), GUI.skin.button))
             ToggleFreecam();
         if (!map)
         {
@@ -310,40 +316,40 @@ public static partial class CrewOps
         {
             GUI.DrawTexture(new Rect(0, 0, 514, 390), Texture2D.blackTexture);
             for (int i = 0; i < 5; i++)
-                if (B(7 + 100 * i, 8, 98, (page == i ? "• " : "") + pages[i]))
+                if (B(7 + 100 * i, 8, 98, (page == i ? "• " : "") + Tr(pages[i])))
                     page = i;
             if (page == 0)
             {
-                L(54, "ПЕРЕД ВЫРУЛИВАНИЕМ    /    Показания самолёта");
+                L(54, Tr("ПЕРЕД ВЫРУЛИВАНИЕМ    /    Показания самолёта"));
                 if (!PlaneFlight.Instance)
                 {
-                    L(100, "Ожидание самолёта");
+                    L(100, Tr("Ожидание самолёта"));
                     return;
                 }
 
-                Check(92, "Батарея включена", PlaneTelemetry.BatteryOn);
-                Check(124, "Стояночный тормоз установлен", PlaneTelemetry.ParkingBrake);
-                Check(156, "Топливный шланг отсоединён", !PlaneTelemetry.FuelHoseConnected);
-                Check(188, "Трап убран", !PlaneTelemetry.StairsDocked);
-                Check(220, "Дверь и рампа закрыты", !PlaneTelemetry.MainDoorOpen && !PlaneTelemetry.RampOpen);
-                Check(252, "Табло ремней включено", PlaneTelemetry.SeatbeltSign);
-                Check(284, "Триммер в нейтрали", Math.Abs(trim) < .001f);
+                Check(92, Tr("Батарея включена"), PlaneTelemetry.BatteryOn);
+                Check(124, Tr("Стояночный тормоз установлен"), PlaneTelemetry.ParkingBrake);
+                Check(156, Tr("Топливный шланг отсоединён"), !PlaneTelemetry.FuelHoseConnected);
+                Check(188, Tr("Трап убран"), !PlaneTelemetry.StairsDocked);
+                Check(220, Tr("Дверь и рампа закрыты"), !PlaneTelemetry.MainDoorOpen && !PlaneTelemetry.RampOpen);
+                Check(252, Tr("Табло ремней включено"), PlaneTelemetry.SeatbeltSign);
+                Check(284, Tr("Триммер в нейтрали"), Math.Abs(trim) < .001f);
                 if (!linked)
                 {
-                    if (B(14, 330, 460, "Запросить данные у хоста Crew Ops " + ModVersion))
+                    if (B(14, 330, 460, Tr("Запросить данные у хоста Crew Ops ") + ModVersion))
                         Request(0);
                 }
                 else
                 {
-                    L(320, "Вода " + svc.water.ToString("0") + "%    Отходы " + svc.waste.ToString("0") + "%    Гидравлика " + svc.hyd.ToString("0") + "%");
-                    L(350, "Закрылки " + modes[svc.mode] + "    Щитки " + (svc.spoiler * 50) + "%    " + (svc.work == 0 ? "" : "Обслуживание"));
+                    L(320, Tr("Вода ") + svc.water.ToString("0") + Tr("%    Отходы ") + svc.waste.ToString("0") + Tr("%    Гидравлика ") + svc.hyd.ToString("0") + "%");
+                    L(350, Tr("Закрылки ") + Tr(modes[svc.mode]) + Tr("    Щитки ") + (svc.spoiler * 50) + "%    " + (svc.work == 0 ? "" : Tr("Обслуживание")));
                 }
             }
             else if (page == 1)
                 Chart(w);
             else if (page == 2)
             {
-                L(54, "ДИСПЕТЧЕРСКАЯ   /   Выбор рейса в штатном меню");
+                L(54, Tr("ДИСПЕТЧЕРСКАЯ   /   Выбор рейса в штатном меню"));
                 if (Time.unscaledTime >= refresh)
                 {
                     refresh = Time.unscaledTime + 1;
@@ -351,18 +357,18 @@ public static partial class CrewOps
                 }
 
                 if (cards.Count == 0)
-                    L(100, "Сейчас нет доступных предложений.");
+                    L(100, Tr("Сейчас нет доступных предложений."));
                 for (int i = 0; i < Math.Min(cards.Count, 4); i++)
                 {
                     var d = cards[i];
-                    L(100 + i * 66, d.code + "   " + d.name + "    " + d.km.ToString("0.0") + " км\n" + DispatchData.ContractName(d.contract) + "    •    " + d.pax + " пасс.    •    " + d.estPay);
+                    L(100 + i * 66, d.code + "   " + d.name + "    " + d.km.ToString("0.0") + Tr(" км\n") + DispatchData.ContractName(d.contract) + "    •    " + d.pax + Tr(" пасс.    •    ") + d.estPay);
                 }
             }
             else if (page == 3)
                 Tasks(w);
             else
                 for (int i = 0; i < notes.Length; i++)
-                    L(44 + i * 19, notes[i]);
+                    L(44 + i * 19, Tr(notes[i]));
         }
         finally
         {
@@ -381,7 +387,7 @@ public static partial class CrewOps
         var list = w.LiveAirports;
         if (list == null || list.Count == 0)
         {
-            L(60, "Ожидание аэродромов");
+            L(60, Tr("Ожидание аэродромов"));
             return;
         }
 
@@ -412,43 +418,43 @@ public static partial class CrewOps
             if (B(u, v, 84, (j == selected % n ? "• " : "") + d.code))
                 selected = j;
             if (j++ == selected % n)
-                L(282, d.name + "   /   " + d.code + "    ВПП " + d.runwayLength.ToString("0") + " м    Высота " + d.elevation.ToString("0") + " м\n" + (dirt(d) ? "Полевая разметка" : d.elevation >= 1000 ? "Высокогорный" : d.runwayLength >= 1200 ? "Большой аэропорт" : "Региональный"));
+                L(282, d.name + "   /   " + d.code + Tr("    ВПП ") + d.runwayLength.ToString("0") + Tr(" м    Высота ") + d.elevation.ToString("0") + Tr(" м\n") + (dirt(d) ? Tr("Полевая разметка") : d.elevation >= 1000 ? Tr("Высокогорный") : d.runwayLength >= 1200 ? Tr("Большой аэропорт") : Tr("Региональный")));
         }
 
-        if (B(14, 340, 220, "Следующий аэродром"))
+        if (B(14, 340, 220, Tr("Следующий аэродром")))
             selected = (selected + 1) % n;
     }
 
     static void Tasks(WorldManager w)
     {
-        L(53, "УЧЕБНЫЙ РЕЙС   /   Локальная оценка без выплат");
+        L(53, Tr("УЧЕБНЫЙ РЕЙС   /   Локальная оценка без выплат"));
         var p = PlaneFlight.Instance;
         bool parked = p && p.OnGroundNow && Math.Abs(p.AlongNoseSpeed) < 1;
         if (parked && (task == null || done))
         {
-            if (B(14, 88, 150, "180 пассажиров"))
+            if (B(14, 88, 150, Tr("180 пассажиров")))
                 Start(Mission.Passenger, 180, 0);
-            if (B(170, 88, 150, "12 паллет"))
+            if (B(170, 88, 150, Tr("12 паллет")))
                 Start(Mission.Cargo, 0, 12);
-            if (B(326, 88, 166, "90 мест + 6 паллет"))
+            if (B(326, 88, 166, Tr("90 мест + 6 паллет")))
                 Start(Mission.Combi, 90, 6);
         }
 
         if (task != null)
         {
-            L(128, (done ? "Итог" : departed ? "В полёте" : "Подготовка") + "    " + (PlaneTelemetry.Crashed ? 0 : task.BonusFraction * 100).ToString("0") + "%    Пассажиры: " + task.Occupied + "    Паллеты: " + task.Pallets);
-            L(158, "Повреждения: " + task.Damage.ToString("0") + "%    Дискомфорт: " + task.Discomfort.ToString("0") + "%");
-            if (parked && !departed && task.Loose > 0 && B(14, 195, 240, "Закрепить паллету • ещё " + task.Loose))
+            L(128, (done ? Tr("Итог") : departed ? Tr("В полёте") : Tr("Подготовка")) + "    " + (PlaneTelemetry.Crashed ? 0 : task.BonusFraction * 100).ToString("0") + Tr("%    Пассажиры: ") + task.Occupied + Tr("    Паллеты: ") + task.Pallets);
+            L(158, Tr("Повреждения: ") + task.Damage.ToString("0") + Tr("%    Дискомфорт: ") + task.Discomfort.ToString("0") + "%");
+            if (parked && !departed && task.Loose > 0 && B(14, 195, 240, Tr("Закрепить паллету • ещё ") + task.Loose))
                 task.SecureOne();
-            if (parked && B(275, 195, 180, "Снять задачу"))
+            if (parked && B(275, 195, 180, Tr("Снять задачу")))
                 task = null;
         }
         else if (!parked)
-            L(130, "Для выбора остановите самолёт на земле.");
-        L(245, "Перронный автобус • демонстрация без посадки пассажиров");
+            L(130, Tr("Для выбора остановите самолёт на земле."));
+        L(245, Tr("Перронный автобус • демонстрация без посадки пассажиров"));
         if (bus && trip < 1)
         {
-            L(284, "К самолёту: " + trip.ToString("0%"));
+            L(284, Tr("К самолёту: ") + trip.ToString("0%"));
             return;
         }
 
@@ -460,7 +466,7 @@ public static partial class CrewOps
                 var coach = a.content.Find("CrewOps/Apron bus");
                 if (coach)
                 {
-                    if (B(14, 290, 320, "Отправить автобус • " + a.def.code))
+                    if (B(14, 290, 320, Tr("Отправить автобус • ") + a.def.code))
                     {
                         bus = coach;
                         trip = 0;
@@ -470,7 +476,7 @@ public static partial class CrewOps
                 }
             }
 
-        L(290, "Доступен у стоянки крупного аэропорта.");
+        L(290, Tr("Доступен у стоянки крупного аэропорта."));
     }
 
     static void Start(Mission m, int n, int k)

@@ -50,7 +50,7 @@ try{
  . "$PSScriptRoot/Sources.ps1"
  Invoke-CheckedBuild $csc (@('/nologo','/target:library',"/out:$work\CrewOps.dll","/r:$backup")+$refs+$src)
  Invoke-CheckedBuild $csc @('/nologo',"/out:$work\Install.exe","/r:$cecil",'Install.cs')
- foreach($pair in 'Tests Flight','ServiceTests Turnaround','AcroTests Acro','DeckTests DeckRules','LayoutTests CockpitLayout'){
+ foreach($pair in 'Tests Flight','ServiceTests Turnaround','AcroTests Acro','DeckTests DeckRules','LayoutTests CockpitLayout','AirfieldTests Airfield'){
   $test,$unit=$pair.Split(' ')
   Invoke-CheckedBuild $csc @('/nologo',"/out:$work\$test.exe","$test.cs","$unit.cs")
   Invoke-CheckedBuild $runner @("$work\$test.exe")

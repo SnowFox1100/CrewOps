@@ -40,16 +40,19 @@ public static partial class CrewOps
         var anchor = frame.TransformPoint(new Vector3(0, SideTablet.AnchorY, SideTablet.AnchorZ));
         var collar = new Vector3(0, .302f, -.657f);
         var foot = new Vector3(0, 0, .42f);
-        var span = foot - collar;
+        var span = (foot - collar) * SideTablet.StandScale;
         float drop = anchor.y - SideTablet.FootY;
         float run = Mathf.Sqrt(Mathf.Max(0, span.sqrMagnitude - drop * drop));
         var direction = Quaternion.Euler(0, SideTablet.StandYaw, 0) * Vector3.forward;
         var target = direction * run - Vector3.up * drop;
-        post.localScale = Vector3.one;
+        post.localScale = Vector3.one * SideTablet.StandScale;
         var yaw = Quaternion.Euler(0, SideTablet.StandYaw, 0);
         post.rotation = Quaternion.FromToRotation(yaw * span, target) * yaw;
         post.position = anchor - post.TransformVector(collar);
-        var shoe = Box(housing, Vector3.zero, new Vector3(.16f, .037f, .16f), metal);
+        // Overlap the rear socket and collar with a continuous joint.
+        var joint = Box(housing, Vector3.zero, Vector3.one * .104f, metal, PrimitiveType.Sphere);
+        joint.position = anchor;
+        var shoe = Box(housing, Vector3.zero, new Vector3(.11f, .026f, .11f), metal);
         shoe.position = post.TransformPoint(foot);
         shoe.rotation = Quaternion.identity;
     }

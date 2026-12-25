@@ -89,7 +89,7 @@ public static partial class CrewOps
         RaycastHit hit;
         if (col && col.Raycast(new Ray(view.position, view.forward), out hit, 2.4f))
         {
-            Hint(leaf, locked ? "Дверь заперта" : open ? "Закрыть дверь кабины" : "Открыть дверь кабины");
+            Hint(leaf, locked ? Tr("Дверь заперта") : open ? Tr("Закрыть дверь кабины") : Tr("Открыть дверь кабины"));
             if (GameInput.InteractDown && !locked)
                 Request(9);
         }
@@ -116,7 +116,7 @@ public static partial class CrewOps
         {
             retryMusic = Time.unscaledTime + 5;
             if (songText)
-                songText.text = "ОШИБКА";
+                songText.text = Tr("ОШИБКА");
             Debug.LogWarning("[CrewOps] Music " + e);
         }
     }

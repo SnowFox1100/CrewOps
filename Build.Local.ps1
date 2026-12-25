@@ -69,7 +69,7 @@ try{
  $fx="$env:windir\Microsoft.NET\Framework64\v4.0.30319"
  $base=@("$fx\mscorlib.dll","$fx\System.dll","$fx\System.Core.dll")
  Build-CSharp Install.exe Install.cs ($base+@($cecil))
- foreach($pair in 'Tests Flight','ServiceTests Turnaround','AcroTests Acro','DeckTests DeckRules','LayoutTests CockpitLayout'){
+ foreach($pair in 'Tests Flight','ServiceTests Turnaround','AcroTests Acro','DeckTests DeckRules','LayoutTests CockpitLayout','AirfieldTests Airfield'){
   $test,$unit=$pair.Split(' ')
   Build-CSharp "$test.exe" @("$test.cs","$unit.cs") $base
   Invoke-CheckedBuild "$work\$test.exe" @()

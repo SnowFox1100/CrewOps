@@ -1,6 +1,7 @@
 using UnityEngine;
 using Mayday;
 using Mayday.UI;
+using static CockpitLayout;
 
 public static partial class CrewOps
 {
@@ -49,7 +50,9 @@ public static partial class CrewOps
         text.rectTransform.sizeDelta = new Vector2(width, height);
         text.alignment = TMPro.TextAlignmentOptions.Center;
         text.fontSize = height * 8;
-        text.text = label;
+        if (!string.IsNullOrEmpty(label) && English(label) != label)
+            captions[text] = label;
+        text.text = Tr(label);
         return text;
     }
 
@@ -66,7 +69,7 @@ public static partial class CrewOps
     static void LabelAt(Transform par, string text, float x, float y, float width, float height)
     {
         var label = Mark(par, text, width, height);
-        label.transform.localPosition = new Vector3(x, y, -.012f);
+        label.transform.localPosition = new Vector3(x, y, (par == gearPlate ? .048f - .095f/2 : .038f - Roof.Depth/2) - LabelGap);
         label.color = goldInk;
     }
 

@@ -15,6 +15,7 @@ $src = @(
     'Systems.cs'
     'Turnaround.cs'
     'AircraftExterior.cs'
+    'Airfield.cs'
     'CockpitLayout.cs'
 )
 $src += @(Get-ChildItem -LiteralPath "$PSScriptRoot/Cockpit" -File -Filter '*.cs' |

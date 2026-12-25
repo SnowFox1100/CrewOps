@@ -21,12 +21,150 @@ class Install {
    throw new Exception(body.Body.Method.Name+" stair constant "+offset);
   op.Operand=value;
  }
+ // Unity inlines const floats, including the runway centre and both edges.
+ // Patch only reviewed positions in the clean DLL. Distances along X, yaw,
+ // weather, speed limits and the original flat island footprint stay intact.
+ static void Airports(ModuleDefinition game,ModuleDefinition mod){
+  var layout=mod.GetType("Airfield");
+  Func<string,float> metres=n=>(float)layout.Fields.Single(f=>f.Name==n).Constant;
+  var types=game.GetTypes().ToArray();
+  Func<string,string,MethodDefinition> find=(t,n)=>types.Single(x=>x.Name==t).Methods.Single(m=>m.Name==n && (n!="TakeoffPath" || m.Parameters.Count==5));
+  Func<string,MethodReference> hook=name=>game.ImportReference(mod.GetType("CrewOps").Methods.Single(m=>m.Name==name));
+  float delta=metres("Runway")-75f;
+  var axis=types.Single(t=>t.Name=="AirportLayout").Fields.Single(f=>f.Name=="RunwayZ");
+  if((float)axis.Constant!=75f)throw new Exception("AirportLayout.RunwayZ");
+  axis.Constant=metres("Runway");
+  Action<string,string,int[]> move=(type,name,offsets)=>{
+   var body=find(type,name).Body;
+   foreach(int offset in offsets){
+    var op=body.Instructions.Single(i=>i.Offset==offset);
+    if(op.OpCode!=OpCodes.Ldc_R4 || (float)op.Operand<55 || (float)op.Operand>104)
+     throw new Exception("Unexpected runway coordinate "+type+"."+name+" "+offset);
+    op.Operand=(float)op.Operand+delta;
+   }
+  };
+  move("AirportBuilder","CreateShell",new[]{0x243,0x299,0x2bf,0x2eb});
+  move("AirportBuilder","UpdateRunwayInfo",new[]{0x32,0x54});
+  move("AirportBuilder","PlacePapi",new[]{0x21});
+  // Keep the fence outside the wing sweep on the new parallel lane.
+  StairConstant(find("AirportBuilder","Fences").Body.GetILProcessor(),0x10f,58f,49f);
+  move("<PlaceLights>d__128","MoveNext",new[]{0x45});
+  move("AirportLayout",".cctor",new[]{0x20d});
+  StairConstant(find("AirportLayout",".cctor").Body.GetILProcessor(),0xb9,60.5f,metres("Start"));
+  const string paving="AirportPaving";
+  move(paving,"BuildPavement",new[]{0x494,0x49b,0x4eb,0x4f1,0x507,0x513,0x544,0x54a,0x560,0x566,0x588,0x595,0x656});
+  move(paving,"Skirts",new[]{0xd3,0xde,0xfb,0x106,0x11d,0x12e});
+  move(paving,"RunwayEnd",new[]{0x1c,0x22,0x61,0x74,0x92,0xa5,0x130,0x167,0x16e,0x181,0x188});
+  move(paving,"TdzBars",new[]{0x1f,0x2d,0x4b,0x59});
+  move(paving,"Chevrons",new[]{0x22,0x3c,0x56});
+  move(paving,"TyreMarks",new[]{0x46});
+  move(paving,"LeadOn",new[]{0xc,0x4b,0x92});
+  move(paving,"HoldShort",new[]{0xc,0x16,0x2c,0x36,0x50,0x66,0x78,0x8e});
+  move(paving,"BuildFixtures",new[]{0xac,0xc0,0xd5,0xe9});
+  move(paving,"GroundLights",new[]{0x1a,0x7f});
+  move(paving,"AddTaxiLight",new[]{0x35,0x46,0x53,0x5a});
+  move(paving,"AddColliders",new[]{0x68,0x79});
+  move(paving,"IsRunway",new[]{1,9});
+
+  move("StandPlan","ArrivalPath",new[]{0x25});
+  move("StandPlan","DeparturePath",new[]{0x53});
+  move("StandPlan","TakeoffPath",new[]{0x56,0xc2,0x105});
+  move("StandPlan","ArcPoint",new[]{0x2e});
+  move("StandRoute","Step",new[]{0x2ce,0x34e});
+  move("StandRoute","WatchRoute",new[]{0x1c8});
+  move("StandRoute","TemplateRunway",new[]{0x4e,0x66});
+  move("StandAssist",".cctor",new[]{0});
+  move("PlaneFlight","SaPre",new[]{0x22f});
+  move("StandGuide","DevFake",new[]{0x47d});
+  move("StandGuide","DevPlan",new[]{0x3dc});
+
+  move("IslandDef","CorridorCap",new[]{1});
+  move("RouteGenerator","InCorridor",new[]{0x2c});
+  move("SeaLife","InFunnel",new[]{0x7d});
+  move("IslandDecor","Excluded",new[]{0xb1});
+  move("BiomeNature","AirportExcluded",new[]{0xb1});
+  move("BiomeNature","AirportGap",new[]{1});
+  move("BiomeNature","LookArrival",new[]{0x71,0x98});
+  move("BiomeNature","DevHit",new[]{0xcb});
+  foreach(string type in new[]{"BiomeNature","BiomeSetPieces"}){
+   move(type,"CentreLineDistance",new[]{0x42});
+   move(type,"InFunnel",new[]{1});
+  }
+  move("HorizonBackdrop","IsPaved",new[]{0x2f});
+  move("HorizonBackdrop","RealColor",new[]{0x61});
+
+  // Emit the taxiway before biome processing and attach its colliders to the
+  // stock pavement object. Its lifetime follows the airport streaming cycle.
+  Action<string,int,OpCode,OpCode,string> extend=(name,offset,arg1,arg2,callback)=>{
+   var il=find(paving,name).Body.GetILProcessor();
+   var at=il.Body.Instructions.Single(i=>i.Offset==offset);
+   if(il.Body.Instructions.Any(i=>i.Operand==at))throw new Exception("Airport hook skipped "+name);
+   il.InsertBefore(at,il.Create(arg1));
+   il.InsertBefore(at,il.Create(arg2));
+   if(name=="AddColliders") il.InsertBefore(at,il.Create(OpCodes.Ldarg_2));
+   il.InsertBefore(at,il.Create(OpCodes.Call,hook(callback)));
+   LongBranches(il);
+  };
+  extend("BuildPavement",0x769,OpCodes.Ldarg_0,OpCodes.Ldarg_1,"TaxiPavement");
+  extend("GroundLights",0x1f4,OpCodes.Ldarg_0,OpCodes.Ldarg_3,"TaxiLamps");
+  extend("AddColliders",0xed,OpCodes.Ldarg_0,OpCodes.Ldarg_1,"TaxiColliders");
+  var ground=find("WorldManager","GroundHeight").Body.GetILProcessor();
+  var apron=ground.Body.Instructions.Single(i=>i.Offset==0xeb);
+  var def=(FieldReference)ground.Body.Instructions.Single(i=>i.Offset==0x82).Operand;
+  if(((MethodReference)apron.Operand).Name!="IsApron" || def.Name!="def")throw new Exception("airport surface");
+  ground.InsertBefore(apron,ground.Create(OpCodes.Ldloc_2));
+  ground.InsertBefore(apron,ground.Create(OpCodes.Ldfld,def));
+  apron.Operand=hook("TaxiSurface");
+  LongBranches(ground);
+
+  foreach(string name in new[]{"BuildFixtures","AddTaxiLight","MoveNext"}){
+   bool iterator=name=="MoveNext";
+   var il=find(iterator?"<PlaceLights>d__128":paving,name).Body.GetILProcessor();
+   var calls=il.Body.Instructions.Where(i=>i.Operand is MethodReference && ((MethodReference)i.Operand).Name=="EdgeLightStands").ToArray();
+   if(calls.Length!=(iterator?4:name=="BuildFixtures"?2:1))throw new Exception("runway fixtures "+name);
+   foreach(var call in calls){
+    il.InsertBefore(call,il.Create(OpCodes.Ldarg_0));
+    if(iterator)il.InsertBefore(call,il.Create(OpCodes.Ldfld,il.Body.Method.DeclaringType.Fields.Single(f=>f.Name=="<def>5__2")));
+    call.Operand=hook("RunwayFixture");
+   }
+   LongBranches(il);
+  }
+  var arrival=find("StandRoute","Step").Body.GetILProcessor();
+  var usePath=arrival.Body.Instructions.Single(i=>i.Offset==0x3a0);
+  if(((MethodReference)usePath.Operand).Name!="UsePath" || arrival.Body.Variables[9].VariableType.Name!="Vector3")
+   throw new Exception("arrival guide");
+  arrival.InsertBefore(usePath,arrival.Create(OpCodes.Ldloc,arrival.Body.Variables[9]));
+  usePath.Operand=hook("ArrivalGuide");
+  LongBranches(arrival);
+  var assist=find("PlaneFlight","SaPre").Body.GetILProcessor();
+  var project=assist.Body.Instructions.Single(i=>i.Offset==0x2ae);
+  if(((FieldReference)project.Operand).Name!="saPathS" || assist.Body.Variables[7].VariableType.Name!="Vector3")
+   throw new Exception("arrival assist");
+  // The preceding ldarg.0 is a branch target. Preserve its receiver on the stack.
+  foreach(string field in new[]{"saPath","saPathS","saPathN"}){
+   assist.InsertBefore(project,assist.Create(OpCodes.Ldarg_0));
+   assist.InsertBefore(project,assist.Create(OpCodes.Ldfld,assist.Body.Method.DeclaringType.Fields.Single(f=>f.Name==field)));
+  }
+  assist.InsertBefore(project,assist.Create(OpCodes.Ldloc,assist.Body.Variables[7]));
+  assist.InsertBefore(project,assist.Create(OpCodes.Call,hook("ReturnViaTaxi")));
+  assist.InsertBefore(project,assist.Create(OpCodes.Pop));
+  LongBranches(assist);
+
+  var plan=find("TakeoffPlanner","SetBase").Body;
+  var path=plan.Instructions.Single(i=>i.Offset==0x80);
+  var pivot=plan.Instructions.Single(i=>i.Offset==0x9e);
+  if(((MethodReference)path.Operand).Name!="TakeoffPath" || pivot.OpCode!=OpCodes.Ldarg_2)throw new Exception("departure path");
+  path.Operand=hook("AirfieldDeparture");
+  // The new route has three forward turns instead of the old on-runway U-turn.
+  pivot.OpCode=OpCodes.Ldc_I4_0;
+ }
  static void Main(string[] args){
  var r=new DefaultAssemblyResolver();r.AddSearchDirectory(args[0]);
  var opts=new ReaderParameters{AssemblyResolver=r};
  var mod=ModuleDefinition.ReadModule("CrewOps.dll",opts);
  foreach(var m in mod.GetMemberReferences())if(m.Resolve()==null)throw new Exception(m.FullName);
  var a=ModuleDefinition.ReadModule("patched.dll",opts);
+ Airports(a,mod);
  var w=a.Types.Single(t=>t.Name=="WorldManager");
  var tick=w.Methods.Single(m=>m.Name=="Update").Body.GetILProcessor();
  Action<ILProcessor,Instruction,string> add=(il,b,name)=>{
@@ -61,7 +199,41 @@ class Install {
  var div=gear.Body.Instructions.Single(i=>i.Offset==0x5d);
  if(div.OpCode!=OpCodes.Div || (float)div.Previous.Operand!=6f)throw new Exception("gear");
  add(gear,div,"GearTime");
+ // Scale the simulation inputs once, including server-side and predicted steps.
+ foreach(var field in new[]{"pitchRateCmd","rollRateCmd","rudder","brakes"}){
+  var reads=gear.Body.Instructions.Where(i=>i.OpCode==OpCodes.Ldfld && ((FieldReference)i.Operand).Name==field).ToArray();
+  if(reads.Length!=(field=="rudder"||field=="brakes"?2:1))throw new Exception(field);
+  foreach(var read in reads)add(gear,read.Next,"HydraulicControl");
+ }
+ var flapDelta=gear.Body.Instructions.Single(i=>i.Offset==0x83);
+ if(flapDelta.OpCode!=OpCodes.Div || (float)flapDelta.Previous.Operand!=3f)throw new Exception("flap travel");
+ add(gear,flapDelta.Next,"FlapTravel");
+ LongBranches(gear);
  var step=method("PlaneFlight","ServerStep");
+ // At this join the physics result is populated, before landing/crash handlers.
+ var afterSim=step.Body.Instructions.Single(i=>i.Offset==0xa0c);
+ var simulation=step.Body.Method.DeclaringType.Fields.Single(f=>f.Name=="sim");
+ if(afterSim.OpCode!=OpCodes.Ldarg_0 || step.Body.Variables[19].VariableType.Name!="StepResult")throw new Exception("safety step");
+ var safetyResume=afterSim.Next;
+ step.InsertBefore(safetyResume,step.Create(OpCodes.Ldarg_0));
+ step.InsertBefore(safetyResume,step.Create(OpCodes.Ldfld,simulation));
+ step.InsertBefore(safetyResume,step.Create(OpCodes.Ldarg_1));
+ step.InsertBefore(safetyResume,step.Create(OpCodes.Ldloca,step.Body.Variables[19]));
+ add(step,safetyResume,"CheckFlightSafety");
+ // Manual nosewheel and steering assist take yaw only. Keep the airborne roll and rudder paths intact.
+ foreach(int steeringOffset in new[]{0x7cf,0x87f}){
+  var rollInput=step.Body.Instructions.Single(i=>i.Offset==steeringOffset);
+  var yawInput=rollInput.Next;
+  if(((VariableDefinition)rollInput.Operand).Index!=4 || ((VariableDefinition)yawInput.Operand).Index!=5 ||
+     yawInput.Next.OpCode!=OpCodes.Add)throw new Exception("nosewheel input");
+  rollInput.OpCode=OpCodes.Nop;rollInput.Operand=null;
+  yawInput.Next.OpCode=OpCodes.Ldc_R4;yawInput.Next.Operand=.60f;
+  step.InsertAfter(yawInput.Next,step.Create(OpCodes.Mul));
+ }
+ LongBranches(step);
+ var taxiYaw=gear.Body.Instructions.Single(i=>i.Offset==0xbdf);
+ if((float)taxiYaw.Operand!=6f)throw new Exception("ground rudder");
+ taxiYaw.Operand=3.6f;
  var manualEnd=step.Body.Instructions.Single(i=>i.Offset==0x67c);
  foreach(int acroOffset in new[]{0x622,0x623,0x628,0x629,0x64b,0x64d,0x652,0x654}){
   var src=step.Body.Instructions.Single(i=>i.Offset==acroOffset);
@@ -112,6 +284,23 @@ class Install {
  var mul=step.Body.Instructions.Single(i=>i.Offset==0x862);
  if(((FieldReference)mul.Operand).Name!="dragMul")throw new Exception("drag");
  add(step,mul,"Drag");
+ // Reuse the game's rejection and automatic shutoff paths when the tank runs dry.
+ foreach(var name in new[]{"ServerButton","ServerTick"}){
+  var machine=method("HotWaterMachine",name);
+  var power=machine.Body.Instructions.Single(i=>i.Operand is MethodReference && ((MethodReference)i.Operand).Name=="get_Powered");
+  add(machine,power.Next,"KettleReady");
+  LongBranches(machine);
+ }
+ foreach(var name in new[]{"get_IsUsable","ServerTryOccupy","ServerFlush","ServerPlayFlush","Prompt","ButtonPrompt"}){
+  bool kettle=name=="ButtonPrompt";
+  var gate=method(kettle?"HotWaterMachine":name=="Prompt"?"ToiletStation":"LavSystem",name);
+  var entry=gate.Body.Instructions.First();
+  add(gate,entry,kettle?"WaterAvailable":"WasteAvailable");
+  gate.InsertBefore(entry,gate.Create(OpCodes.Brtrue,entry));
+  if(kettle||name=="Prompt")add(gate,entry,kettle?"WaterPrompt":"WastePrompt");
+  else if(gate.Body.Method.ReturnType.MetadataType==MetadataType.Boolean)gate.InsertBefore(entry,gate.Create(OpCodes.Ldc_I4_0));
+  gate.InsertBefore(entry,gate.Create(OpCodes.Ret));
+ }
  var lav=method("LavSystem","ServerPlayFlush");
  add(lav,lav.Body.Instructions.Last(),"Flush");
  var cockpit=method("CockpitInstruments","LateUpdate");
@@ -239,6 +428,14 @@ class Install {
   nav.OpCode=OpCodes.Call;nav.Operand=a.ImportReference(mod.GetType("CrewOps").Methods.Single(m=>m.Name=="NavOn"));
  }
  var lamps=method("ExteriorAnimator","Lights");
+ // Only boost the physical lights. Leave the flare sprites at stock intensity.
+ {
+  var flash=lamps.Body.Instructions.Single(i=>i.Offset==0x261);
+  if(((FieldReference)flash.Operand).Name!="strobeGlowIntensity")
+   throw new Exception("strobe glow");
+  lamps.InsertAfter(flash,lamps.Create(OpCodes.Mul));
+  lamps.InsertAfter(flash,lamps.Create(OpCodes.Ldc_R4,5f));
+ }
  var redGlow=lamps.Body.Instructions.Single(i=>i.Offset==0x12e);
  if(((VariableDefinition)redGlow.Operand).Index!=10)throw new Exception("red navigation light");
  lamps.InsertAfter(redGlow,lamps.Create(OpCodes.Mul));
@@ -428,6 +625,26 @@ class Install {
  avatar17.InsertBefore(record17,avatar17.Create(OpCodes.Ldloc_0));
  add(avatar17,record17,"LevelAvatar");
  // Supply prompt content before the game's own sizing, positioning and animation.
+ var zoomFocus=method("PlayerLook","UpdateFocus");
+ var zoomReads=zoomFocus.Body.Instructions.Where(i=>i.OpCode==OpCodes.Ldsfld && ((FieldReference)i.Operand).Name=="FocusZoom").ToArray();
+ if(zoomReads.Length!=3)throw new Exception("focus zoom");
+ var baseFov=zoomFocus.Body.Method.DeclaringType.Fields.Single(f=>f.Name=="fovUnzoomed");
+ foreach(var read in zoomReads){
+  var after=read.Next;
+  zoomFocus.InsertBefore(after,zoomFocus.Create(OpCodes.Ldarg_0));
+  zoomFocus.InsertBefore(after,zoomFocus.Create(OpCodes.Ldfld,baseFov));
+  add(zoomFocus,after,"FocusScale");
+ }
+ LongBranches(zoomFocus);
+ var setPrompt=method("PromptWidget","SetPrompt");
+ foreach(int capOffset in new[]{0x71,0x84}){
+  var capRead=setPrompt.Body.Instructions.Single(i=>i.Offset==capOffset);
+  if(((MethodReference)capRead.Operand).Name!="get_Cap")throw new Exception("prompt key");
+  var after=capRead.Next;
+  setPrompt.InsertBefore(after,setPrompt.Create(OpCodes.Ldarg_1));
+  add(setPrompt,after,"PromptKey");
+ }
+ LongBranches(setPrompt);
  var prompt=method("PromptWidget","Tick");
  var promptAt=prompt.Body.Instructions.Single(i=>i.Offset==0x76);
  var promptType=prompt.Body.Method.DeclaringType;
@@ -529,10 +746,87 @@ class Install {
  centre.OpCode=OpCodes.Call;centre.Operand=a.ImportReference(mod.GetType("CrewOps").Methods.Single(m=>m.Name=="TowerBounds"));
  night.InsertAfter(centre,night.Create(OpCodes.Stloc_S,night.Body.Variables[4]));
  LongBranches(night);
+ // Reset the complaint clock before publishing seatbeltLong and before testing thresholds.
+ var beltEnv=method("PassengerDirector","BeltBuildEnv");
+ var clockField=beltEnv.Body.Method.DeclaringType.Fields.Single(f=>f.Name=="beltClock");
+ var beltFirst=beltEnv.Body.Instructions.First();
+ beltEnv.InsertBefore(beltFirst,beltEnv.Create(OpCodes.Ldarg_0));
+ beltEnv.InsertBefore(beltFirst,beltEnv.Create(OpCodes.Dup));
+ beltEnv.InsertBefore(beltFirst,beltEnv.Create(OpCodes.Ldfld,clockField));
+ add(beltEnv,beltFirst,"BeltComplaintClock");
+ beltEnv.InsertBefore(beltFirst,beltEnv.Create(OpCodes.Stfld,clockField));
+ var beltUpdate=method("PassengerDirector","BeltServerUpdate");
+ var clockWrite=beltUpdate.Body.Instructions.Single(i=>i.OpCode==OpCodes.Stfld && i.Operand==clockField);
+ add(beltUpdate,clockWrite,"BeltComplaintClock");
+ LongBranches(beltUpdate);
+ // The passenger mood timer and requests to switch off the sign are separate.
+ // Leave BeltHolds, BeltServerSitDown and the physical buckle logic untouched.
+ var mood=method("Passenger","BeltCabinTick");
+ var moodStart=mood.Body.Instructions.First();
+ add(mood,moodStart,"ProtectBelts");
+ mood.InsertBefore(moodStart,mood.Create(OpCodes.Brfalse,moodStart));
+ mood.InsertBefore(moodStart,mood.Create(OpCodes.Ret));
+ var wants=method("Passenger","CbPickWant");
+ var beltWant=wants.Body.Instructions.Single(i=>i.Offset==0x277);
+ if(((FieldReference)beltWant.Operand).Name!="seatbelt")throw new Exception("belt requests");
+ add(wants,beltWant.Next,"BeltComplaintAllowed");
+ LongBranches(wants);
+ // Leave the passenger cabin, galley and emergency lights on their original circuits.
+ var cabinLight=method("CabinLights","Update");
+ var cockpitLevel=cabinLight.Body.Instructions.Single(i=>i.Offset==0x365);
+ if(((VariableDefinition)cockpitLevel.Operand).Index!=21)throw new Exception("cockpit light");
+ var deckLevel=a.ImportReference(mod.GetType("CrewOps").Methods.Single(m=>m.Name=="DeckLightLevel"));
+ cockpitLevel.OpCode=OpCodes.Call;cockpitLevel.Operand=deckLevel;
+ foreach(int lightOffset in new[]{0x597,0x5b8}){
+  var field=cabinLight.Body.Instructions.Single(i=>i.Offset==lightOffset);
+  if(((FieldReference)field.Operand).Name!="level" || field.Previous.OpCode!=OpCodes.Ldarg_0)throw new Exception("cockpit emission");
+  field.Previous.OpCode=OpCodes.Nop;field.OpCode=OpCodes.Call;field.Operand=deckLevel;
+ }
+ var bulb=cabinLight.Body.Instructions.Single(i=>i.Offset==0x295);
+ if(cabinLight.Body.Variables[18].VariableType.Name!="Light")throw new Exception("cabin bulb");
+ cabinLight.InsertBefore(bulb,cabinLight.Create(OpCodes.Ldloc_S,cabinLight.Body.Variables[18]));
+ add(cabinLight,bulb,"LimitSalonLight");
+ LongBranches(cabinLight);
+ var interior=method("CabinLighting","LateUpdate");
+ var factor=interior.Body.Instructions.Single(i=>i.Offset==0x22f);
+ if(factor.OpCode!=OpCodes.Mul || interior.Body.Variables[20].VariableType.Name!="Light")throw new Exception("interior light");
+ interior.InsertBefore(factor,interior.Create(OpCodes.Ldloc_S,interior.Body.Variables[20]));
+ add(interior,factor,"InteriorLevel");
+ LongBranches(interior);
+ // The ledger sends a stable key. Resolve the reason in each player's own language.
+ foreach(string lookup in new[]{"Has","T"}){
+  var loc=a.Types.Single(t=>t.FullName=="Mayday.Loc").Methods.Single(m=>m.Name==lookup && m.Parameters.Count==1).Body.GetILProcessor();
+  var begin=loc.Body.Instructions.First();
+  var missing=loc.Create(OpCodes.Pop);
+  loc.InsertBefore(begin,loc.Create(OpCodes.Ldarg_0));
+  add(loc,begin,"SafetyReason");
+  loc.InsertBefore(begin,loc.Create(OpCodes.Dup));
+  loc.InsertBefore(begin,loc.Create(OpCodes.Brfalse,missing));
+  if(lookup=="Has"){
+   loc.InsertBefore(begin,loc.Create(OpCodes.Pop));
+   loc.InsertBefore(begin,loc.Create(OpCodes.Ldc_I4_1));
+  }
+  loc.InsertBefore(begin,loc.Create(OpCodes.Ret));
+  loc.InsertBefore(begin,missing);
+ }
+ // Follow the stock ledger feed even when another transaction occupies its first row.
+ var feed=method("MoneyWidget","PlaceWhy");
+ var moneyFields=feed.Body.Method.DeclaringType.Fields;
+ var afterBottom=feed.Body.Instructions.Single(i=>i.OpCode==OpCodes.Stfld && ((FieldReference)i.Operand).Name=="whyBottom").Next;
+ if(feed.Body.Variables[3].VariableType.Name!="Single")throw new Exception("money feed");
+ feed.InsertBefore(afterBottom,feed.Create(OpCodes.Ldarg_0));
+ feed.InsertBefore(afterBottom,feed.Create(OpCodes.Ldfld,moneyFields.Single(f=>f.Name=="whyRoot")));
+ feed.InsertBefore(afterBottom,feed.Create(OpCodes.Ldloc_3));
+ feed.InsertBefore(afterBottom,feed.Create(OpCodes.Ldloc_2));
+ feed.InsertBefore(afterBottom,feed.Create(OpCodes.Ldarg_0));
+ feed.InsertBefore(afterBottom,feed.Create(OpCodes.Ldfld,moneyFields.Single(f=>f.Name=="whyBottom")));
+ feed.InsertBefore(afterBottom,feed.Create(OpCodes.Ldsfld,moneyFields.Single(f=>f.Name=="PlateCol")));
+ add(feed,afterBottom,"DrawSafetyWarnings");
+ LongBranches(feed);
  a.Write("ops-build.dll");
  var check=ModuleDefinition.ReadModule("ops-build.dll",opts);
  int count=0;
- foreach(var t in check.Types.Where(t=>t.Name=="PlayerSeating"||t.Name=="PlayerLook"||t.Name=="PlayerAvatar"||t.Name=="ServiceDirector"||t.Name=="Item"||t.Name=="DrinkTrolley"||t.Name=="PlayerTumble"||t.Name=="PaxGeo"||t.Name=="DayInfo"||t.Name=="Passenger"||t.Name=="PlayerEnvironment"||t.Name=="MainMenuScreen"||t.Name=="BirdFlocks"||t.Name=="WorldNet"||t.Name=="PlaneExteriorLights"||t.Name=="FlightStripWidget"||t.Name=="FridgeStation"||t.Name=="DoorSystem"||t.Name=="JuiceBumps"||t.Name=="PhotoMode"||t.Name=="GameInput"||t.Name=="CockpitInstruments"||t.Name=="ExteriorAnimator"||t.Name=="LavSystem"||t.Name=="FlightSim"||t.Name=="FlightManualContent"||t.Name=="WorldManager"||t.Name=="PlaneFlight"))
+ foreach(var t in check.Types.Where(t=>t.Name=="StandRoute"||t.Name=="AirportPaving"||t.Name=="TakeoffPlanner"||t.Name=="MoneyWidget"||t.Name=="PassengerDirector"||t.Name=="Loc"||t.Name=="CabinLights"||t.Name=="CabinLighting"||t.Name=="HotWaterMachine"||t.Name=="ToiletStation"||t.Name=="PlayerSeating"||t.Name=="PlayerLook"||t.Name=="PlayerAvatar"||t.Name=="ServiceDirector"||t.Name=="Item"||t.Name=="DrinkTrolley"||t.Name=="PlayerTumble"||t.Name=="PaxGeo"||t.Name=="DayInfo"||t.Name=="Passenger"||t.Name=="PlayerEnvironment"||t.Name=="MainMenuScreen"||t.Name=="BirdFlocks"||t.Name=="WorldNet"||t.Name=="PlaneExteriorLights"||t.Name=="FlightStripWidget"||t.Name=="FridgeStation"||t.Name=="DoorSystem"||t.Name=="JuiceBumps"||t.Name=="PhotoMode"||t.Name=="GameInput"||t.Name=="CockpitInstruments"||t.Name=="ExteriorAnimator"||t.Name=="LavSystem"||t.Name=="FlightSim"||t.Name=="FlightManualContent"||t.Name=="WorldManager"||t.Name=="PlaneFlight"))
  foreach(var m in t.Methods.Where(m=>m.HasBody))foreach(var i in m.Body.Instructions){
  if(i.Operand is MethodReference f && f.DeclaringType.Name=="CrewOps" && f.Resolve()!=null)count++;
  if((i.OpCode.OperandType==OperandType.InlineBrTarget || i.OpCode.OperandType==OperandType.ShortInlineBrTarget) && i.Operand==null)throw new Exception(m.Name);}
@@ -540,7 +834,7 @@ class Install {
  foreach(var m in t.Methods.Where(m=>m.HasBody))foreach(var i in m.Body.Instructions){
   if(i.Operand is MethodReference f && f.DeclaringType.Name=="CrewOps" && f.Resolve()!=null)count++;
   if((i.OpCode.OperandType==OperandType.InlineBrTarget || i.OpCode.OperandType==OperandType.ShortInlineBrTarget) && i.Operand==null)throw new Exception(m.Name);}
- if(count!=88)throw new Exception("calls "+count);Console.WriteLine("OK");
+ if(count!=137)throw new Exception("calls "+count);Console.WriteLine("OK");
  }}
 
 

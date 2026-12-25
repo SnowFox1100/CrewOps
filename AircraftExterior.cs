@@ -18,6 +18,11 @@ public static partial class CrewOps
     static MaterialPropertyBlock tailPaint;
     static ExteriorAnimator tailRig;
 
+    static void SetFlashRange(Light light)
+    {
+        if (light && light.range < 22f) light.range = 22f;
+    }
+
     static void UpdateTailNav(ExteriorAnimator rig)
     {
         if (!tailNav || tailRig != rig)
@@ -27,6 +32,9 @@ public static partial class CrewOps
             var strobe = root.Find("Strobe_Tail");
             if (!strobe) return;
             tailRig = rig;
+            SetFlashRange(rig.strobeGlowL);
+            SetFlashRange(rig.strobeGlowR);
+            SetFlashRange(rig.strobeGlowTail);
             if (tailPaint == null) tailPaint = new MaterialPropertyBlock();
             var lens = StockMesh(strobe, root);
             lens.name = "БАНО • хвост";

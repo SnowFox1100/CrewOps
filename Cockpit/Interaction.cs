@@ -22,7 +22,19 @@ public static partial class CrewOps
     static CockpitControl apTarget;
     static Transform focus, marked;
     static HighlightParts parts = new HighlightParts();
-    static string hintText;
+    static string hintText, gaugeReading;
+
+    public static bool PromptKey(bool show, string words)
+    {
+        return show && (gaugeReading == null || words != gaugeReading);
+    }
+
+    // Double apparent magnification, accounting for perspective at the current FOV.
+    public static float FocusScale(float scale, float fov)
+    {
+        float half = Mathf.Clamp(fov,20,130)*.00872664626f;
+        return Mathf.Atan(.5f*Mathf.Tan(half*scale))/half;
+    }
     static bool hideKeys;
 
     public static void PilotPrompt(InputGlyph primary, InputGlyph alt, ref string words, ref string other, ref bool hold)
@@ -51,7 +63,7 @@ public static partial class CrewOps
 
     public static string DeckWord(string key)
     {
-        return key.StartsWith("ops.", System.StringComparison.Ordinal) ? key.Substring(4) : Loc.T(key);
+        return key.StartsWith("ops.", System.StringComparison.Ordinal) ? Tr(key.Substring(4)) : Loc.T(key);
     }
 
     static bool MovingCamera { get { return freecam && !cameraLocked; } }
@@ -64,7 +76,7 @@ public static partial class CrewOps
         if (speedLabel == null || shownSpeed != flySpeed)
         {
             shownSpeed = flySpeed;
-            speedLabel = "ops.Скорость  " + flySpeed.ToString("0.##") + " м/с";
+            speedLabel = "ops." + Tr("Скорость  ") + flySpeed.ToString("0.##") + Tr(" м/с");
         }
         chips.Add(ControlChip.Tap("MoveWS", GlyphId.Arrow, "ops.Вперёд / назад"));
         chips.Add(ControlChip.Tap("MoveAD", GlyphId.Steering, "ops.Влево / вправо"));
@@ -89,6 +101,7 @@ public static partial class CrewOps
             var chip = chips[i];
             if (chip.action == "ExitSeat")
                 chip.action = "Key:" + PilotKeyFor("ExitSeat");
+            else if (chip.action == "MoveAD") chip.wordKey = "ops.Крен";
             else if (chip.action == "Interact") chip.action = "LMB/RMB";
             else if (chip.action == "RudderLeft" || chip.action == "RudderRight")
             {
@@ -99,7 +112,7 @@ public static partial class CrewOps
         }
         int turn = chips.FindIndex(c => c.action == "MoveAD");
         chips.Insert(turn < 0 ? System.Math.Min(2, chips.Count) : turn + 1,
-            ControlChip.Tap("Key:Q/Key:E", GlyphId.Steering, "deck.ck.rudder"));
+            ControlChip.Tap("Key:Q/Key:E", GlyphId.Steering, "ops.Руль"));
         if (!hideKeys)
             foreach (var chip in pilotExtras)
                 if (!cameraLocked || chip.action != "Key:F9") chips.Add(chip);
@@ -148,7 +161,7 @@ public static partial class CrewOps
 
     public static string PilotLabel(string label, string action)
     {
-        return action == "Interact" && InPilotSeat() ? "[ЛКМ / ПКМ]" : label;
+        return action == "Interact" && InPilotSeat() ? Tr("[ЛКМ / ПКМ]") : label;
     }
 
     public static bool PilotMouse(int phase)
@@ -182,7 +195,7 @@ public static partial class CrewOps
             return;
         Highlights.Clear(highlightOwner);
         marked = focus;
-        if (marked)
+        if (marked && marked != gaugePanel)
         {
             parts.Clear();
             foreach (var r in marked.GetComponentsInChildren<MeshRenderer>())
