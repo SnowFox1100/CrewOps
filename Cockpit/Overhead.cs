@@ -54,11 +54,7 @@ public static partial class CrewOps
 
         var hit = Aim(musicKey, view, Roof.MusicFace);
         if (accessible && !MenuUp && DeckRules.MusicInReach(Vector3.Distance(view.position, musicKey.position)) && Mathf.Abs(hit.x) < Roof.MusicHalfWidth && Mathf.Abs(hit.y) < Roof.MusicHalfHeight)
-        {
-            Hint(musicKey, started > 0 ? Tr("Остановить музыку") : Tr("Музыка • включить музыку"));
-            if (GameInput.InteractDown)
-                Request(8);
-        }
+            HintAction(musicKey, started > 0 ? Tr("Остановить музыку") : Tr("Музыка • включить музыку"), 8);
 
         if (started > 0 && NetworkTime.time - started >= 204.11 && NetworkServer.active)
             started = 0;
@@ -94,7 +90,7 @@ public static partial class CrewOps
         songText.text = started > 0 ? Tr("СТОП") : Tr("ВКЛ");
     }
 
-    static void MountMasterSwitches()
+    static CockpitSwitches MountMasterSwitches()
     {
         var switches = UnityEngine.Object.FindObjectsByType<CockpitSwitches>(FindObjectsSortMode.None);
         var master = System.Array.Find(switches, s => s.name == "Toggle_Ready1");
@@ -124,5 +120,6 @@ public static partial class CrewOps
             else
                 MoveControl(sw.transform, overhead, id == 0 ? Roof.WiperX : Roof.CabinLightX, id == 0 ? Roof.SwitchY : Roof.BeltY, id == 0 ? "ЩЁТКИ" : "СВЕТ САЛОН", .11f);
         }
+        return master;
     }
 }

@@ -128,8 +128,7 @@ public static partial class CrewOps
         bool onDoor=new Bounds(new Vector3(0,HatchHalfHeight,-.054f),new Vector3(2*HatchHalfWidth,2*HatchHalfHeight,.13f)).IntersectRay(ray,out distance);
         if ((!serviceOpen && onCover) || onHinge || onDoor)
         {
-            Hint(serviceHinge,serviceOpen?Tr("Закрыть сервисный люк"):Tr("Открыть сервисный люк"));
-            if(GameInput.InteractDown)Request(37);
+            HintAction(serviceHinge,serviceOpen?Tr("Закрыть сервисный люк"):Tr("Открыть сервисный люк"),37);
             return false;
         }
         return serviceOpen && serviceAngle>=100;

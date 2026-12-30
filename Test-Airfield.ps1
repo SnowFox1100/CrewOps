@@ -7,7 +7,26 @@ foreach($file in 'UnityEngine.CoreModule','UnityEngine','Assembly-CSharp','CrewO
 }
 $flags=[Reflection.BindingFlags]'Public,NonPublic,Instance,Static'
 $assembly=[Mayday.World.AirportDef].Assembly
-foreach($name in 'World.AirportPaving BuildPavement AddColliders BuildFixtures GroundLights AddTaxiLight','World.WorldManager GroundHeight','World.AirportBuilder+<PlaceLights>d__128 MoveNext','Flight.PlaneFlight SaPre ServerStep','Flight.StandRoute Step','Flight.TakeoffPlanner SetBase'){
+$factor=[FlightPace]::Distance
+$legDistance=[Mayday.World.RouteGenerator].GetMethod('LegDistance',$flags)
+$target=[Mayday.Airport.AirportEconomy].GetMethod('TargetDistance',$flags)
+$fuel=[Mayday.Airport.AirportEconomy].GetMethod('FuelNeeded',$flags)
+foreach($leg in 1,5,10,16,30){
+    $nominal=[Math]::Min(10.,4.+.35*$leg)*4200
+    foreach($variation in .92,1,1.08){
+        $stock=[Math]::Clamp($nominal*$variation,15000.,40000.)
+        $distance=$legDistance.Invoke($null,@([int]$leg,[single]$variation))
+        if([Math]::Abs($distance-$factor*$stock) -gt .02){throw "Route distance at leg $leg"}
+        if($variation -ne 1){continue}
+        $planned=$target.Invoke($null,@([int]$leg))
+        if([Math]::Abs($planned-$distance) -gt .02){throw "Route planner at leg $leg"}
+        if($fuel.Invoke($null,@([single]$planned)) -ne [Math]::Ceiling($stock/70*.45*1.25+25)){
+            throw "Fuel requirement at leg $leg"
+        }
+    }
+}
+"Flight pace x$factor verified for 15 routes and 5 fuel estimates."
+foreach($name in 'World.AirportPaving BuildPavement AddColliders BuildFixtures GroundLights AddTaxiLight','World.WorldManager GroundHeight','World.AirportBuilder+<PlaceLights>d__128 MoveNext','Flight.PlaneFlight SaPre ServerStep ClientPilotInput','Flight.FlightSim Step','GameInput get_WheelSteps','Players.PlayerLook UpdateFocus UpdateZoom SetZoom','Flight.StandRoute Step','Flight.TakeoffPlanner SetBase'){
     $parts=$name.Split(' ')
     $type=$assembly.GetType("Mayday."+$parts[0],$true)
     foreach($method in $parts[1..($parts.Length-1)]){
@@ -83,18 +102,26 @@ foreach($length in 1200,1350,1500){
             $rw.thresholdB=$rt.LocalToWorld([UnityEngine.Vector3]::new($side*$half,0,$z))
             $rw.width=30
             $pad=$false
-            $taxi=$false
+            $taxi=$apron=$false
             $atPad=$rt.LocalToWorld([UnityEngine.Vector3]::new($side*($half-45),0,143))
-            $strip=[CrewOps]::OnStrip($atPad,$rw,[ref]$pad,[ref]$taxi)
+            $strip=[CrewOps]::OnStrip($atPad,$rw,[ref]$pad,[ref]$taxi,[ref]$apron)
             # AirportBuilder stores the thresholds in increasing local X order.
             if($side -eq 1){
                 Assert-Airfield ($pad -and !$strip -and !$taxi) "turn pad outside the runway"
                 $atTaxi=$rt.LocalToWorld([UnityEngine.Vector3]::new(0,0,75))
-                $strip=[CrewOps]::OnStrip($atTaxi,$rw,[ref]$pad,[ref]$taxi)
-                Assert-Airfield ($taxi -and !$strip -and !$pad) "taxi lights zone"
+                $strip=[CrewOps]::OnStrip($atTaxi,$rw,[ref]$pad,[ref]$taxi,[ref]$apron)
+                Assert-Airfield ($taxi -and !$strip -and !$pad -and !$apron) "taxi lights zone"
+                foreach($az in -25,0,35,54){
+                    $atApron=$rt.LocalToWorld([UnityEngine.Vector3]::new(0,0,$az))
+                    $strip=[CrewOps]::OnStrip($atApron,$rw,[ref]$pad,[ref]$taxi,[ref]$apron)
+                    Assert-Airfield ($apron -and !$pad -and !$strip) "apron lights at $az"
+                }
+                $exit=$rt.LocalToWorld([UnityEngine.Vector3]::new(0,0,56))
+                $strip=[CrewOps]::OnStrip($exit,$rw,[ref]$pad,[ref]$taxi,[ref]$apron)
+                Assert-Airfield (!$apron -and $taxi) "apron exit"
                 $atEntry=$rt.LocalToWorld([UnityEngine.Vector3]::new(0,0,90))
                 $nose=[Mayday.StandPlan]::NoseWheel($atEntry,$yaw)
-                Assert-Airfield ([CrewOps]::OnStrip($nose,$rw,[ref]$pad,[ref]$taxi)) "nose entering runway"
+                Assert-Airfield ([CrewOps]::OnStrip($nose,$rw,[ref]$pad,[ref]$taxi,[ref]$apron)) "nose entering runway"
             }
             $nav=[Mayday.Flight.NavInfo]::new()
             $nav.valid=$true

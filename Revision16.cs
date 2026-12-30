@@ -8,12 +8,15 @@ using Mirror;
 public static partial class CrewOps {
  static byte daySerial,seenDay;
  static void ResetLocalDeck(){
-  technician=null;trim=0;fine=false;realism=1;armed=hadAir=false;
+  forecast=0;
+  technician=null;armed=hadAir=false;
   safety.Reset();startingStand=true;remoteWarnings=0;deckPowered=false;
   lights=DeckRules.DefaultLights;locked=false;started=0;SetDoorCode(null);
   serviceOpen=false;
   svc.work=svc.mode=svc.spoiler=0;
-  svc.brake=svc.flap=0;
+  svc.brake=0;
+  pilotAxes=default(PilotAxes);
+  focusZoom=default(FocusZoom);
  }
  // Called by both DayGo and DayReplayRetry after the checkpoint has been restored.
  public static void StartDay(){

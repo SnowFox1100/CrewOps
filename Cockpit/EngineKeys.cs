@@ -1,7 +1,6 @@
 using UnityEngine;
 using Mayday;
 using Mayday.Systems;
-using Mayday.Service;
 using Mirror;
 using static CockpitLayout;
 
@@ -77,10 +76,7 @@ public static partial class CrewOps
         foreach (var stock in switches)
         {
             stock.transform.position = overhead.TransformPoint(new Vector3(Roof.KeyCenter, Roof.KeyY, -.015f));
-            foreach (var r in stock.GetComponentsInChildren<Renderer>(true))
-                r.forceRenderingOff = true;
-            foreach (var c in stock.GetComponentsInChildren<Collider>(true))
-                c.enabled = false;
+            RetireControl(stock);
         }
 
         holdingKey = -1;
@@ -112,13 +108,12 @@ public static partial class CrewOps
                 continue;
             }
 
+            string actionLabel = (stop ? Tr("Остановить") : Tr("Запустить")) + Tr(" двигатель ") + (i + 1);
             float duration = IgnitionSystem.HoldFor(stop ? IgnitionAction.Off : IgnitionAction.Start);
             if (duration <= 0)
             {
                 holdingKey = -1;
-                Hint(key, (stop ? Tr("Остановить") : Tr("Запустить")) + Tr(" двигатель ") + (i + 1));
-                if (GameInput.InteractDown)
-                    Request(DeckRules.KeyCommand(i, stop));
+                HintAction(key, actionLabel, DeckRules.KeyCommand(i, stop));
                 continue;
             }
 
@@ -132,7 +127,7 @@ public static partial class CrewOps
             bool held = holdingKey == i && keyStop == stop && GameInput.InteractHeld;
             if (held)
                 keyTime += Time.deltaTime;
-            Hint(key, (stop ? Tr("Остановить") : Tr("Запустить")) + Tr(" двигатель ") + (i + 1) + (held ? " • " + Mathf.Min(100, (int)(100 * keyTime / duration)) + "%" : Tr(" • удерживать")));
+            Hint(key, actionLabel + (held ? " • " + Mathf.Min(100, (int)(100 * keyTime / duration)) + "%" : Tr(" • удерживать")));
             if (held && keyTime >= duration)
             {
                 Request(DeckRules.KeyCommand(i, stop));

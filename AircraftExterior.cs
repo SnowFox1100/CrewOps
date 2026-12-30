@@ -81,23 +81,99 @@ public static partial class CrewOps
     }
     static Light[] taxi = new Light[4];
 
+    static readonly Transform[] wingLamps = new Transform[2];
+
+    static Transform LampDisc(Transform parent, Vector3 centre, float diameter, float depth, Color color)
+    {
+        var disc = Box(parent, centre, new Vector3(diameter, depth*.5f, diameter), color, PrimitiveType.Cylinder);
+        disc.localRotation = Quaternion.Euler(90, 0, 0);
+        return disc;
+    }
+
     static void Beam(Transform parent, int side, bool nose)
     {
         int i = (nose ? 0 : 2) + (side > 0 ? 1 : 0);
-        var t = Node(parent, "Фара", nose ? new Vector3(side * .142f, -.68f, .09f) : Vector3.zero);
-        if (!nose)
-            t.position = new Vector3(side * 4.475f, 1.615f, 5.25f);
-        t.localRotation = Quaternion.Euler(nose ? 4 : 6, side * (nose ? 9 : 3), 0);
-        Box(t, Vector3.zero, new Vector3(.165f, .056f, .165f), metal, PrimitiveType.Cylinder).localRotation = Quaternion.Euler(90, 0, 0);
-        var lens = lenses[i] = Box(t, new Vector3(0, 0, .061f), new Vector3(.13f, .007f, .13f), Color.white, PrimitiveType.Cylinder);
-        lens.localRotation = Quaternion.Euler(90, 0, 0);
+        var t = Node(parent, "Фара", Vector3.zero);
+        if (nose)
+        {
+            t.localPosition = new Vector3(side * .142f, -.68f, .09f);
+            t.localRotation = Quaternion.Euler(4, side * 9, 0);
+            LampDisc(t, Vector3.zero, .165f, .112f, metal);
+            lenses[i] = LampDisc(t, new Vector3(0,0,.061f), .13f, .014f, Color.white);
+        }
+        else
+        {
+            wingLamps[i-2] = t;
+            const float span = 8.25f;
+            WingGeometry.EdgeAt(span, out float top, out float leading, out _);
+            t.position = new Vector3(side * span, top-.41f, leading);
+            // Follow leading-edge sweep and dihedral, independent of the beam direction.
+            t.rotation = Quaternion.Euler(0, side*6, side*5);
+            var trim = new Color(.52f,.59f,.64f);
+            var glass = new Color(.11f,.21f,.27f);
+            LampDisc(t, Vector3.back*.031f, .29f, .155f, metal);
+            LampDisc(t, Vector3.forward*.048f, .285f, .032f, trim);
+            LampDisc(t, Vector3.forward*.065f, .244f, .016f, glass);
+            var lit = lenses[i] = LampDisc(t, Vector3.forward*.078f, .216f, .014f, Color.white);
+            Paint(lit.GetComponent<Renderer>(), Color.white*2);
+        }
         var l = taxi[i] = Node(t, "Луч", new Vector3(0, 0, .11f)).gameObject.AddComponent<Light>();
         l.type = LightType.Spot;
-        l.spotAngle = nose ? 65 : 38;
+        // Inner edge 13 degrees towards the centreline, outer edge 45 degrees outboard.
+        if (!nose) l.transform.rotation = Quaternion.Euler(6, side*16, 0);
+        l.spotAngle = nose ? 65 : 58;
         l.range = nose ? 65 : 175;
         l.intensity = nose ? 650 : 3400;
         l.color = new Color(1, .95f, .84f);
         l.enabled = false;
+    }
+
+    static string LampFault()
+    {
+        if (svc.brokenLamps == 3) return Russian ? "Обе посадочные фары • лампы" : "Both landing lights • bulbs";
+        if (svc.LampBroken(0)) return Russian ? "Левая посадочная фара • лампа" : "Left landing light • bulb";
+        return Russian ? "Правая посадочная фара • лампа" : "Right landing light • bulb";
+    }
+
+    static bool HasBulb(Item item) => item && (item.ItemId == "bulb" ||
+        (item is ContainerItem && item.ItemId == "bulb_pack" && item.Count > 0));
+
+    static bool NearLamp(PlayerNet user, int side) =>
+        svc.LampBroken(side) && wingLamps[side] && !user.IsDead && !user.IsSeated && user.Inventory &&
+        (user.EyePosition-wingLamps[side].position).sqrMagnitude <= 3.2f*3.2f;
+
+    static void AimLandingLamp(PlayerNet user, Transform view)
+    {
+        if (MenuUp || GameInput.Blocked || freecam) return;
+        for (int side=0; side<2; side++)
+        {
+            if (!NearLamp(user,side)) continue;
+            var lamp = wingLamps[side];
+            // Reach the housing from either the leading edge or the top of the wing.
+            var ray = new Ray(lamp.InverseTransformPoint(view.position),lamp.InverseTransformDirection(view.forward));
+            if (!new Bounds(Vector3.up*.15f,new Vector3(.42f,.7f,.48f)).IntersectRay(ray,out float distance)
+                || distance > 3.2f) continue;
+            if (HasBulb(user.Inventory.Held))
+                HintAction(lamp, Russian ? "Заменить лампочку посадочной фары" : "Replace landing light bulb", (byte)(40+side));
+            else Hint(lamp, Russian ? "Посадочная фара • нужна лампочка" : "Landing light • bulb needed");
+            return;
+        }
+    }
+
+    static void ReplaceLandingLamp(PlayerNet user, int side)
+    {
+        if (!NearLamp(user,side)) return;
+        var held = user.Inventory.Held;
+        if (!HasBulb(held)) return;
+        if (Item.UseLock?.Invoke(held,user) != null)
+        {
+            Item.UseRefused?.Invoke(held,user);
+            return;
+        }
+        if (held is ContainerItem) held.NetworkCount = held.Count-1;
+        else user.Inventory.ServerConsumeActive();
+        svc.ReplaceLamp(side);
+        ControlSound(user,wingLamps[side],"switch_click",true);
     }
 
     static void FitExteriorPart(Transform t, string n)
@@ -149,7 +225,8 @@ public static partial class CrewOps
         for (int i = 0; i < 4; i++)
             if (taxi[i])
             {
-                bool power = EnabledLamp(i < 2 ? 4 : 3) && T.BatteryOn && !T.Crashed && (i >= 2 || T.GearPosition > .92f);
+                bool power = i < 2 ? EnabledLamp(4) && T.BatteryOn && !T.Crashed && T.GearPosition > .92f
+                    : LandingPower() && !svc.LampBroken(i-2);
                 taxi[i].enabled = power;
                 lenses[i].gameObject.SetActive(power);
             }

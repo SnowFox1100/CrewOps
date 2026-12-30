@@ -4,7 +4,6 @@ namespace MaydayCrew {
  public sealed class Flight {
   public readonly Mission Route;
   public readonly int Crew, Seats, Pallets;
-  public readonly double Load;
   public double Thrust {get; private set;}
   public double Damage {get; private set;}
   public double Discomfort {get; private set;}
@@ -12,11 +11,10 @@ namespace MaydayCrew {
   public Flight(Mission route,int crew,int passengers,int pallets) {
    if(crew<1 || crew>16 || !Enum.IsDefined(typeof(Mission),route)) throw new ArgumentOutOfRangeException();
    Route=route; Crew=crew;
-   Seats=route==Mission.Passenger?180:route==Mission.Combi?90:0;
+   Seats=route==Mission.Passenger?32:route==Mission.Combi?16:0;
    int capacity=route==Mission.Cargo?12:route==Mission.Combi?6:0;
    if(passengers<0 || passengers>Seats || pallets<0 || pallets>capacity) throw new ArgumentOutOfRangeException();
    Pallets=Loose=pallets;
-   Load=passengers/180.0+pallets/12.0;
    Occupied=passengers;
   }
   public readonly int Occupied;
@@ -31,7 +29,6 @@ namespace MaydayCrew {
    if(Occupied>0) Discomfort=Math.Min(100,Discomfort+stress*3);
    if(Loose>0) Damage=Math.Min(100,Damage+stress*5*Loose/Pallets);
   }
-  public double RollResponse {get {return 1/(1+0.35*Load);}}
   public double BonusFraction {get {return Math.Max(0,1-(Damage+Discomfort)/100);}}
  }
 }

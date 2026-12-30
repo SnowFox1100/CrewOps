@@ -1,6 +1,5 @@
 using UnityEngine;
 using Mayday.Systems;
-using Mayday;
 using static CockpitLayout;
 
 public static partial class CrewOps

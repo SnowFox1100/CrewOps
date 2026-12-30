@@ -9,7 +9,7 @@ using Mayday.Flight;
 
 public static partial class CrewOps
 {
-    const string ModVersion = "0.28";
+    const string ModVersion = "0.30";
     static bool MenuUp
     {
         get
@@ -21,8 +21,7 @@ public static partial class CrewOps
     static Material surface;
     static bool running, visible, drawn;
     static bool reported, deckError;
-    static float trim;
-    static bool fine, map;
+    static bool map;
     static int selected;
     static float next;
 
@@ -31,20 +30,16 @@ public static partial class CrewOps
         return d.index > 0 && d.index % 4 == 1;
     }
 
-    public static void Controls(ref float pitch, ref float roll, ref float yaw)
+    static PilotAxes pilotAxes;
+    static int lastPilotFrame;
+    public static float Controls(float throttle, ref float pitch, ref float roll, ref float yaw, float dt)
     {
-        if (PlaneTelemetry.AutopilotOn)
-            return;
-        if (task != null && !done && realism > 0)
-            roll *= (float)task.RollResponse;
-        if (fine)
-        {
-            pitch *= .65f;
-            roll *= .65f;
-            yaw *= .75f;
-        }
-
-        pitch = Mathf.Clamp(pitch + trim, -1, 1);
+        if (Time.frameCount-lastPilotFrame > 1 || PlaneTelemetry.AutopilotOn || GameInput.Blocked)
+            pilotAxes = default(PilotAxes);
+        lastPilotFrame = Time.frameCount;
+        if (PlaneTelemetry.AutopilotOn || GameInput.Blocked)
+            return throttle;
+        return pilotAxes.Filter(dt, PlaneTelemetry.OnGround, throttle, ref pitch, ref roll, ref yaw);
     }
 
     public static void Tick()
@@ -68,6 +63,7 @@ public static partial class CrewOps
             }
 
             focus = null;
+            showForecast = false;
             hintText = gaugeReading = null;
             try
             {
@@ -94,6 +90,7 @@ public static partial class CrewOps
             try
             {
                 Systems();
+                WeatherDesks();
             }
             catch (Exception ex)
             {
@@ -109,8 +106,6 @@ public static partial class CrewOps
             var p = PlaneFlight.Instance;
             if (!p)
             {
-                trim = 0;
-                fine = false;
                 task = null;
                 bus = null;
             }
@@ -158,8 +153,7 @@ public static partial class CrewOps
 
     static void Decor(AirportRuntime a)
     {
-        var root = new GameObject("CrewOps").transform;
-        root.SetParent(a.content.transform, false);
+        var root = Node(a.content.transform, "CrewOps", Vector3.zero);
         var d = a.def;
         var amber = new Color(1, .52f, .08f);
         var glass = new Color(.07f, .18f, .24f);
@@ -180,10 +174,8 @@ public static partial class CrewOps
         }
         else if (d.runwayLength >= 1200)
         {
-            var coach = new GameObject("Apron bus").transform;
-            coach.SetParent(root, false);
             var p = AirportLayout.Parking.center;
-            coach.localPosition = new Vector3(p.x, 0, p.y);
+            var coach = Node(root, "Apron bus", new Vector3(p.x, 0, p.y));
             Box(coach, new Vector3(0, 1, 0), new Vector3(10, 1.3f, 2.6f), amber);
             Box(coach, new Vector3(0, 2, 0), new Vector3(9.9f, 1, 2.55f), glass);
             Box(coach, new Vector3(0, 2.6f, 0), new Vector3(10, .2f, 2.6f), Color.white);
@@ -201,9 +193,11 @@ public static partial class CrewOps
                 })
                     Box(coach, new Vector3(x, .46f, z * 1.14f), new Vector3(.92f, .92f, .4f), Color.black);
         }
+
+        MountMeteorologist(root);
     }
 
-    static int page, realism = 1;
+    static int page;
     static Flight task;
     static bool departed, done;
     static Transform bus;
@@ -221,18 +215,18 @@ public static partial class CrewOps
     static readonly string[] notes =
     {
         "Tab → CREW OPS открывает панель экипажа.",
-        "Мастеры и запуск над головой. F10 — клавиши.",
-        "Шаг триммера 2%. Сброс возвращает ноль.",
-        "ТОЧН уменьшает отклик рулей.",
-        "При включённом АП поправки отключены.",
+        "Мастеры и запуск над головой. Клавиши в настройках управления.",
+        "При движении включите БАНО.",
+        "При работающих двигателях включите МАЯК.",
+        "На ВПП и в воздухе включите СТРОБ.",
         "Замок над пилотами. Открытие прямо на двери.",
         "Рейсы: выбор маршрута у диспетчера.",
         "АВТО рядом со щитками — выпуск при касании.",
         "Груз: закрепите паллеты перед взлётом.",
         "Крен свыше 25° снижает комфорт.",
         "На стоянке проверьте итог в «Задачах».",
-        "Экраны: полёт, маршрут, системы.",
-        "МАСС учитывает массу учебного груза.",
+        "Экраны: маршрут, системы, погода.",
+        "На стоянке выключите СТРОБ.",
         "Закрылки слева от тяги, щитки справа.",
         "Щитки 0 / 50 / 100%. На взлёте 0.",
         "У топливной горловины: вода и стоки.",
@@ -291,7 +285,11 @@ public static partial class CrewOps
         var w = WorldManager.Instance;
         if (!w)
             return;
-        if (!MenuUp) return;
+        if (!MenuUp)
+        {
+            if (showForecast && Event.current.type == EventType.Repaint) DrawForecast();
+            return;
+        }
         if (!drawn)
         {
             drawn = true;
@@ -303,7 +301,7 @@ public static partial class CrewOps
         int left = Math.Max(0, Screen.width - 526);
         if (GUI.Button(new Rect(Screen.width - 164, 8, 150, 34), map ? "CREW OPS " + ModVersion + "  ×" : "CREW OPS " + ModVersion + "  +", GUI.skin.button))
             map = !map;
-        if (PlayerNet.Local && GUI.Button(new Rect(Screen.width - 399, 8, 226, 34), freecam || cameraQueued ? Tr("F9   Вернуться к игроку") : Tr("F9   Свободная камера"), GUI.skin.button))
+        if (PlayerNet.Local && GUI.Button(new Rect(Screen.width - 399, 8, 226, 34), GameInput.Label("OpsCamera") + "   " + Tr(freecam || cameraQueued ? "Вернуться к игроку" : "Свободная камера"), GUI.skin.button))
             ToggleFreecam();
         if (!map)
         {
@@ -333,16 +331,16 @@ public static partial class CrewOps
                 Check(188, Tr("Трап убран"), !PlaneTelemetry.StairsDocked);
                 Check(220, Tr("Дверь и рампа закрыты"), !PlaneTelemetry.MainDoorOpen && !PlaneTelemetry.RampOpen);
                 Check(252, Tr("Табло ремней включено"), PlaneTelemetry.SeatbeltSign);
-                Check(284, Tr("Триммер в нейтрали"), Math.Abs(trim) < .001f);
                 if (!linked)
                 {
-                    if (B(14, 330, 460, Tr("Запросить данные у хоста Crew Ops ") + ModVersion))
+                    if (B(14, 298, 460, Tr("Запросить данные у хоста Crew Ops ") + ModVersion))
                         Request(0);
                 }
                 else
                 {
-                    L(320, Tr("Вода ") + svc.water.ToString("0") + Tr("%    Отходы ") + svc.waste.ToString("0") + Tr("%    Гидравлика ") + svc.hyd.ToString("0") + "%");
-                    L(350, Tr("Закрылки ") + Tr(modes[svc.mode]) + Tr("    Щитки ") + (svc.spoiler * 50) + "%    " + (svc.work == 0 ? "" : Tr("Обслуживание")));
+                    L(260, Tr("Масса самолёта ") + svc.massKg.ToString("0") + Tr(" кг"));
+                    L(288, Tr("Вода ") + svc.water.ToString("0") + Tr("%    Отходы ") + svc.waste.ToString("0") + Tr("%    Гидравлика ") + svc.hyd.ToString("0") + "%");
+                    L(318, Tr("Закрылки ") + Tr(modes[svc.mode]) + Tr("    Щитки ") + (svc.spoiler * 50) + "%    " + (svc.work == 0 ? "" : Tr("Обслуживание")));
                 }
             }
             else if (page == 1)
@@ -432,12 +430,14 @@ public static partial class CrewOps
         bool parked = p && p.OnGroundNow && Math.Abs(p.AlongNoseSpeed) < 1;
         if (parked && (task == null || done))
         {
-            if (B(14, 88, 150, Tr("180 пассажиров")))
-                Start(Mission.Passenger, 180, 0);
+            var cabin = Mayday.Passengers.PassengerDirector.Instance;
+            int seats = cabin ? cabin.SeatCapacity : 12;
+            if (B(14, 88, 150, Tr("Пассажиры • ") + seats))
+                Start(Mission.Passenger, seats, 0);
             if (B(170, 88, 150, Tr("12 паллет")))
                 Start(Mission.Cargo, 0, 12);
-            if (B(326, 88, 166, Tr("90 мест + 6 паллет")))
-                Start(Mission.Combi, 90, 6);
+            if (B(326, 88, 166, seats / 2 + Tr(" мест + 6 паллет")))
+                Start(Mission.Combi, seats / 2, 6);
         }
 
         if (task != null)

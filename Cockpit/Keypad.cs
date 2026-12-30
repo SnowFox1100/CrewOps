@@ -1,6 +1,5 @@
 using UnityEngine;
 using Mayday;
-using Mayday.Flight;
 using Mayday.Systems;
 using Mirror;
 using static CockpitLayout;
@@ -116,10 +115,7 @@ public static partial class CrewOps
                 }
                 else
                 {
-                    if (NetworkServer.active)
-                        ApplyAction(PlayerNet.Local, 36, entered);
-                    else if (NetworkClient.ready)
-                        NetworkClient.Send(new Action10 { id = 36, entry = entered });
+                    Request(36, entered);
                     entered = "";
                 }
             }

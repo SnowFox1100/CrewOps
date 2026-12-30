@@ -18,21 +18,26 @@ internal static class LayoutTests
         Check(DisplayLayout.TapeBound(20,65)>DisplayLayout.TapeBound(20,50), "flap threshold");
         Check(DisplayLayout.LandingTape(false,false,45) && DisplayLayout.LandingTape(false,false,55) && !DisplayLayout.LandingTape(false,false,50) && !DisplayLayout.LandingTape(true,false,45) && !DisplayLayout.LandingTape(false,true,55), "landing tape");
         Check(DisplayLayout.TextZ < -DisplayLayout.Depth/2, "text above glass");
-        Check(DisplayLayout.CenterZ + DisplayLayout.TabZ*DisplayLayout.CenterScale < Dashboard.Face - DisplayLayout.BezelDepth, "tabs behind frame");
+        Check(DisplayLayout.CenterZ(DisplayLayout.CenterScale) + DisplayLayout.TabZ*DisplayLayout.CenterScale < Dashboard.Face - DisplayLayout.BezelDepth, "tabs behind frame");
         Check(Math.Abs(DisplayLayout.SideZ + (.0015f+DisplayLayout.SideDepth)*DisplayLayout.SideScale - Dashboard.Rear)<.0001f, "PFD gap");
         Check(Math.Abs(Glare.Z + (Glare.Face+Glare.Depth)*PanelScale - Dashboard.Rear)<.0001f, "AP gap");
         Check(DisplayLayout.TabStep >= DisplayLayout.TabHeight, "tab overlap");
-        for (int i = 0; i < 4; i++)
+        foreach(bool dual in new[]{false,true})
         {
-            float y = DisplayLayout.TabCenter(i);
-            foreach (float edge in new[] { -0.49f, 0, 0.49f })
+            for(int i=0;i<3;i++)
             {
-                float hitY = y + edge * DisplayLayout.TabHeight;
-                Check(DisplayLayout.ContainsTab(DisplayLayout.TabX, hitY), "tab hit area");
-                Check(DisplayLayout.TabIndex(hitY) == i, "wrong tab");
+                float x=DisplayLayout.ButtonX(i,dual), y=DisplayLayout.ButtonY(i,dual);
+                foreach(float edge in new[]{-.49f,0,.49f})
+                    Check(DisplayLayout.TabIndex(x+edge*DisplayLayout.TabWidth,y+edge*DisplayLayout.TabHeight,dual)==i,"tab hit");
             }
+            Check(DisplayLayout.TabIndex(0,0,dual)==-1,"glass is not a button");
         }
-        Check(!DisplayLayout.ContainsTab(DisplayLayout.TabX + 2 * DisplayLayout.TabHalfHit, DisplayLayout.TabY), "outside tab");
+        Check(DisplayLayout.TabIndex(DisplayLayout.TabX,-1.5f*DisplayLayout.TabStep,false)==-1,"removed flight tab");
+        float half=(DisplayLayout.Width+.016f)*DisplayLayout.DualScale/2;
+        Check(half<DisplayLayout.DualX && DisplayLayout.DualX+half<CenterWidth/2,"split display edges");
+        Check(DisplayLayout.DualY+(DisplayLayout.ButtonY(0,true)-DisplayLayout.TabHeight/2)*DisplayLayout.DualScale>
+              Dashboard.GearY+Dashboard.GearHeight/2,"dual buttons clear gear");
+        Check(DisplayLayout.DualY+(DisplayLayout.Height/2+.008f)*DisplayLayout.DualScale<Dashboard.FaultY-.045f,"dual clears annunciators");
         Check(DisplayLayout.WeatherFraction > 0 && DisplayLayout.WeatherFraction <= 1, "radar height");
         Check(DisplayLayout.WeatherGap > 0, "radar behind glass");
         Check(Math.Abs(Roof.KeyRight - Roof.KeyLeft) >= 2 * Roof.KeyHalfWidth, "key overlap");

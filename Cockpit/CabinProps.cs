@@ -1,10 +1,6 @@
 using UnityEngine;
 using Mayday;
 using Mayday.Flight;
-using Mayday.Systems;
-using Mayday.Service;
-using Mirror;
-using System.Collections.Generic;
 using static CockpitLayout;
 
 public static partial class CrewOps
@@ -22,18 +18,14 @@ public static partial class CrewOps
                 if (Mirror.NetworkServer.active)
                     book.Socket.ServerConsume();
                 else
-                    foreach (var r in book.GetComponentsInChildren<Renderer>(true))
-                        r.forceRenderingOff = true;
+                    HideModel(book);
             }
         }
 
         foreach (var phone in UnityEngine.Object.FindObjectsByType<PAHandset>(FindObjectsSortMode.None))
         {
             phone.enabled = false;
-            foreach (var r in phone.GetComponentsInChildren<Renderer>(true))
-                r.forceRenderingOff = true;
-            foreach (var c in phone.GetComponentsInChildren<Collider>(true))
-                c.enabled = false;
+            RetireControl(phone);
         }
     }
 
@@ -171,10 +163,7 @@ public static partial class CrewOps
         {
             if (h.name != "HornButton_L" && h.name != "HornButton_R")
                 continue;
-            foreach (var r in h.GetComponentsInChildren<Renderer>(true))
-                r.forceRenderingOff = true;
-            foreach (var c in h.GetComponentsInChildren<Collider>(true))
-                c.enabled = false;
+            RetireControl(h);
             if (h.name == "HornButton_L")
                 shared = h;
         }

@@ -48,9 +48,9 @@ public static partial class CrewOps {
   cam.transform.SetPositionAndRotation(flyPosition,flyRotation);
   cam.nearClipPlane=.025f;
  }
- static int Axis21(Key positive,Key negative){
+ static int Axis21(string positive,string negative){
   var k=Keyboard.current;
-  return (k[positive].isPressed?1:0)-(k[negative].isPressed?1:0);
+  return (Pressed(k,positive,true)?1:0)-(Pressed(k,negative,true)?1:0);
  }
  static void UpdateFreecam(){
   var k=Keyboard.current;
@@ -59,12 +59,12 @@ public static partial class CrewOps {
    if(freecam||cameraQueued)EndFreecam();
    return;
   }
-  if(k!=null && k.f9Key.wasPressedThisFrame && (freecam||cameraQueued||!UIState.BlocksGameplay))ToggleFreecam();
   if(MenuUp || UIState.BlocksGameplay || !Application.isFocused)return;
+  if(k!=null && Pressed(k, "OpsCamera"))ToggleFreecam();
   if(cameraQueued && Camera.main)BeginFreecam(Camera.main);
   if(!freecam || k==null)return;
   if(!InPilotSeat())cameraLocked=false;
-  else if(k.f11Key.wasPressedThisFrame){
+  else if(Pressed(k, "OpsLock")){
    cameraLocked=!cameraLocked;
    if(cameraLocked)hideKeys=false;
   }
@@ -77,8 +77,8 @@ public static partial class CrewOps {
    flySpeed=DeckRules.CameraSpeed(flySpeed,mouse.scroll.ReadValue().y);
   }
   flyRotation=Quaternion.Euler(flyPitch,flyYaw,0);
-  Vector3 direction=flyRotation*new Vector3(Axis21(Key.D,Key.A),0,Axis21(Key.W,Key.S))
-                    +Vector3.up*Axis21(Key.E,Key.Q);
+  Vector3 direction=flyRotation*new Vector3(Axis21("OpsFlyRight","OpsFlyLeft"),0,Axis21("OpsFlyForward","OpsFlyBack"))
+                    +Vector3.up*Axis21("OpsFlyUp","OpsFlyDown");
   flyPosition+=direction.normalized*(flySpeed*Mathf.Min(Time.unscaledDeltaTime,.1f));
  }
 }

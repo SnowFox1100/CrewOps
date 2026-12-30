@@ -1,5 +1,4 @@
 using UnityEngine;
-using Mayday;
 using Mayday.UI;
 using static CockpitLayout;
 
@@ -31,12 +30,7 @@ public static partial class CrewOps
             r.sharedMaterial = surface;
         else
             r.enabled = false;
-        var b = new MaterialPropertyBlock();
-        for (int n = 1; n <= 6; n++)
-            b.SetColor("_Tint" + n, color);
-        b.SetColor("_BaseColor", color);
-        b.SetColor("_Color", color);
-        r.SetPropertyBlock(b);
+        Paint(r, color, emission: false);
         return g.transform;
     }
 
@@ -56,6 +50,19 @@ public static partial class CrewOps
         return text;
     }
 
+    static void HideModel(Component item)
+    {
+        foreach (var renderer in item.GetComponentsInChildren<Renderer>(true))
+            renderer.forceRenderingOff = true;
+    }
+
+    static void RetireControl(Component item)
+    {
+        HideModel(item);
+        foreach (var collider in item.GetComponentsInChildren<Collider>(true))
+            collider.enabled = false;
+    }
+
     static Transform Node(Transform parent, string name, Vector3 pos)
     {
         var tr = new GameObject(name).transform;
@@ -73,14 +80,14 @@ public static partial class CrewOps
         label.color = goldInk;
     }
 
-    static void Paint(Renderer r, Color color)
+    static void Paint(Renderer r, Color color, bool emission = true)
     {
         var block = new MaterialPropertyBlock();
         for (int n = 1; n <= 6; n++)
             block.SetColor("_Tint" + n, color);
         block.SetColor("_BaseColor", color);
         block.SetColor("_Color", color);
-        block.SetColor("_EmissionColor", color);
+        if (emission) block.SetColor("_EmissionColor", color);
         r.SetPropertyBlock(block);
     }
 

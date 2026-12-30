@@ -2,9 +2,6 @@ using UnityEngine;
 using Mayday;
 using Mayday.Flight;
 using Mayday.Systems;
-using Mayday.Service;
-using Mirror;
-using System.Collections.Generic;
 using T = Mayday.PlaneTelemetry;
 using static CockpitLayout;
 
@@ -44,7 +41,6 @@ public static partial class CrewOps
         center.position = new Vector3(Dashboard.X, Dashboard.Y, Dashboard.Z);
         center.rotation = Quaternion.identity;
         Box(center, Vector3.zero, new Vector3(CenterWidth, Dashboard.Height, Dashboard.Depth), metal);
-        Box(center, new Vector3(DisplayLayout.CenterX - Dashboard.X, DisplayLayout.CenterY - Dashboard.Y, -(Dashboard.Depth + DisplayLayout.BezelDepth)/2), new Vector3(.56f, .324f, DisplayLayout.BezelDepth), Color.black);
         gearPlate = Plate("Шасси", new Vector3(Dashboard.GearX, Dashboard.GearY, Dashboard.GearZ), 0, Dashboard.GearWidth, Dashboard.GearHeight, Dashboard.SelectorX);
         LabelAt(gearPlate, "УБР", .082f, Dashboard.LampY, .09f, .028f);
         LabelAt(gearPlate, "ВЫП", .082f, -Dashboard.LampY, .09f, .028f);
@@ -76,18 +72,12 @@ public static partial class CrewOps
                 var surfaceNode = t.Find("NavDisplaySurface");
                 weatherSurface = surfaceNode ? surfaceNode.gameObject : null;
                 weatherFace = t.GetComponent<Renderer>();
-                if (screens[2] != null && screens[2].root)
-                    screens[2].FitWeather(t);
+                weatherOwner = null;
                 ShowWeather(false);
             }
 
             if (n == "Gauge_Airspeed2" || n.StartsWith("ANCHOR_Plate_speed_R"))
-            {
-                foreach (var r in t.GetComponentsInChildren<Renderer>(true))
-                    r.forceRenderingOff = true;
-                foreach (var col in t.GetComponentsInChildren<Collider>(true))
-                    col.enabled = false;
-            }
+                RetireControl(t);
 
             if (t.parent && t.parent.name == "InstrumentPanel")
             {
@@ -122,12 +112,7 @@ public static partial class CrewOps
             if (n == "RadarScope_L" || n == "RadarScope_R")
                 t.gameObject.SetActive(false);
             if (n == "GearButton" || n == "Handbrake")
-            {
-                foreach (var r in t.GetComponentsInChildren<Renderer>(true))
-                    r.forceRenderingOff = true;
-                foreach (var c in t.GetComponentsInChildren<Collider>(true))
-                    c.enabled = false;
-            }
+                RetireControl(t);
 
             FitExteriorPart(t, n);
         }
@@ -140,17 +125,10 @@ public static partial class CrewOps
     static void UpdateMainPanel(Transform view, bool accessible)
     {
         StowNose();
-        bool failed = NavScreenFault.Instance && NavScreenFault.Instance.Broken;
         if (!Avionics)
         {
             armed = false;
             autopilotInfo.text = "";
-            if (failed)
-            {
-                fine = false;
-                trim = 0;
-                status.text = "";
-            }
 
             if (Mirror.NetworkServer.active && aircraft.ApEngaged)
             {
@@ -178,7 +156,7 @@ public static partial class CrewOps
         float delta = dx - (fuel ? Dashboard.FuelX : Dashboard.SpeedX);
         if (delta*delta + dy*dy < .083f*.083f)
         {
-            float value = fuel ? T.TotalFuel : T.Airspeed * 1.94384449f;
+            float value = fuel ? T.TotalFuel : T.Airspeed * (float)KnotsPerMps;
             int rounded = 10 * Mathf.FloorToInt(Mathf.Max(0,value)/10 + .5f);
             gaugeReading = rounded + (fuel ? Tr(" л") : " KT");
             Hint(gaugePanel,gaugeReading);
@@ -186,16 +164,8 @@ public static partial class CrewOps
         var g = Aim(gearPlate, view, Dashboard.GearAimZ);
         var b = Aim(parkPlate, view, brake.localPosition.z);
         if (Mathf.Abs(g.x - Dashboard.SelectorX) < Dashboard.GearHalfWidth && Mathf.Abs(g.y) < Dashboard.GearHalfHeight)
-        {
-            Hint(selector, down ? Tr("Убрать шасси") : Tr("Выпустить шасси"));
-            if (GameInput.InteractDown)
-                Request(14);
-        }
+            HintAction(selector, down ? Tr("Убрать шасси") : Tr("Выпустить шасси"), 14);
         else if (Mathf.Abs(b.x - Pedestal.HandleX) < Pedestal.BrakeHalfWidth && Mathf.Abs(b.y) < Pedestal.BrakeHalfHeight)
-        {
-            Hint(brake, on ? Tr("Снять со стояночного тормоза") : Tr("Включить стояночный тормоз"));
-            if (GameInput.InteractDown)
-                Request(15);
-        }
+            HintAction(brake, on ? Tr("Снять со стояночного тормоза") : Tr("Включить стояночный тормоз"), 15);
     }
 }

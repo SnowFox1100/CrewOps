@@ -1,5 +1,4 @@
 using UnityEngine;
-using Mayday;
 using Mayday.Flight;
 using static CockpitLayout;
 
@@ -37,7 +36,6 @@ public static partial class CrewOps
         }
     }
 
-    static CockpitToggle[] lightSwitches = new CockpitToggle[5];
     static CockpitToggle deckSwitch, lockSwitch, autopilotSwitch;
     static Transform callButton;
 
@@ -66,28 +64,17 @@ public static partial class CrewOps
         Roof.Taxi
     };
 
-    static float LightX(int i)
-    {
-        return lampSlots[i];
-    }
+    static readonly CockpitToggle[] lightSwitches = new CockpitToggle[lampSlots.Length];
 
-    static void MountSwitches(Transform front)
+    static void MountSwitches(Transform front, CockpitSwitches source, CockpitControl[] controls)
     {
-        CockpitSwitches source = null;
-        foreach (var sw in Object.FindObjectsByType<CockpitSwitches>(FindObjectsSortMode.None))
-            if (sw.name == "Toggle_Ready1")
-            {
-                source = sw;
-                break;
-            }
-
-        if (source && source.name == "Toggle_Ready1" && source.bat)
+        if (source && source.bat)
         {
             deckSwitch = CreateSwitch(source,overhead,"Flight deck light",new Vector3(Roof.DeckLightX,Roof.SwitchY,Roof.FaceZ),Roof.LampSize);
             LabelAt(overhead,"СВЕТ КАБИНА",Roof.DeckLightX,Roof.SwitchY+Roof.LabelOffset,.12f,.014f);
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < lampSlots.Length; i++)
             {
-                float x = LightX(i);
+                float x = lampSlots[i];
                 lightSwitches[i] = CreateSwitch(source, overhead, lampNames[i], new Vector3(x, Roof.LampY, Roof.LampZ), Roof.LampSize);
                 LabelAt(overhead, lampNames[i], x, Roof.LampY + Roof.LightLabelOffset, .061f, .014f);
             }
@@ -97,7 +84,7 @@ public static partial class CrewOps
         }
         else
             Debug.LogWarning("[CrewOps] Toggle_Ready1 missing");
-        foreach (var ctrl in Object.FindObjectsByType<CockpitControl>(FindObjectsSortMode.None))
+        foreach (var ctrl in controls)
         {
             if (ctrl.name != "R_Button")
                 continue;

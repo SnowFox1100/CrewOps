@@ -2,7 +2,6 @@ using UnityEngine;
 using Mayday;
 using Mayday.UI;
 using Mayday.Flight;
-using Mayday.Systems;
 using Mayday.World;
 using T = Mayday.PlaneTelemetry;
 
@@ -57,22 +56,38 @@ public static partial class CrewOps
     {
         switch (key)
         {
+            case "faults.f.crewops_lamp_left": return Russian ? "Левая посадочная фара" : "Left landing light";
+            case "faults.f.crewops_lamp_right": return Russian ? "Правая посадочная фара" : "Right landing light";
+            case "ledger.crew.weather": return Russian ? "Прогноз погоды" : "Weather forecast";
             case "ledger.crew.taxi": return Russian ? "РУЛЁЖ выключены на РД" : "Taxi lights off on taxiway";
             case "ledger.crew.offtakeoff": return Russian ? "Взлёт вне ВПП" : "Takeoff outside runway";
             case "ledger.crew.offlanding": return Russian ? "Посадка вне ВПП" : "Landing outside runway";
-            case "ledger.crew.signals": return Russian ? "СТРОБ, БАНО или МАЯК выключены" : "Strobe, nav lights or beacon off";
+            case "skill.branch.crewops": return "CrewOps";
+            case "skill." + PilotSkill + ".name": return Russian ? "Диагностика пилота" : "Pilot diagnostics";
+            case "skill." + PilotSkill + ".line": return Russian ? "Показывает неисправности на планшете первого пилота." : "Shows faults on the captain’s cockpit tablet.";
+            case "skill." + PilotSkill + ".v1": return Russian ? "Схема самолёта и список неисправностей в кабине" : "Aircraft diagram and fault list in the cockpit";
+            case "skill." + CrewSkillId + ".name": return Russian ? "Диагностика экипажа" : "Crew diagnostics";
+            case "skill." + CrewSkillId + ".line": return Russian ? "Открывает вкладку «Самолёт» в личных планшетах всего экипажа." : "Unlocks the Plane tab on every crew member’s tablet.";
+            case "skill." + CrewSkillId + ".v1": return Russian ? "Доступ к диагностике для всех игроков" : "Diagnostics for all players";
+            case "skill." + DualSkill + ".name": return Russian ? "Доп. центральный дисплей" : "Additional centre display";
+            case "skill." + DualSkill + ".line": return Russian ? "Выводите маршрут, системы или погоду на два экрана." : "Show route, systems or weather on two screens.";
+            case "skill." + DualSkill + ".v1": return Russian ? "Два дисплея вместо одного в центре кабины" : "Two displays in the centre of the cockpit";
+            case "ledger.crew.signals": return Russian ? "СТРОБ выключены" : "Strobes off";
+            case "ledger.crew.nav": return Russian ? "БАНО выключены при движении" : "Moving with nav lights off";
+            case "ledger.crew.beacon": return Russian ? "Двигатель работает без МАЯКА" : "Engine running with beacon off";
             case "ledger.crew.runway": return Russian ? "ПОСАД или РУЛЁЖ выключены" : "Landing or taxi lights off";
             case "ledger.crew.glare": return Russian ? "ПОСАД ослепляет парковщика" : "Landing lights dazzle marshaller";
             case "ledger.crew.strobe": return Russian ? "СТРОБ на стоянке" : "Strobes on at stand";
             case "ledger.crew.unbelted": return Russian ? "Пассажиры не пристёгнуты" : "Passengers not buckled up";
             case "ledger.crew.belts": return Russian ? "Табло ремней выключено" : "Seat belt sign off";
-            default: return null;
+            default: return key != null && key.StartsWith("ui.action.ops", System.StringComparison.Ordinal)
+                ? CrewBindings.Label(key, Russian) : null;
         }
     }
 
-    public static bool OnStrip(Vector3 position,RunwayInfo runway,out bool pad,out bool taxi)
+    public static bool OnStrip(Vector3 position,RunwayInfo runway,out bool pad,out bool taxi,out bool apron)
     {
-        pad=taxi=false;
+        pad=taxi=apron=false;
         var axis=runway.thresholdB-runway.thresholdA;
         axis.y=0;
         float half=axis.magnitude*.5f;
@@ -81,8 +96,11 @@ public static partial class CrewOps
         var delta=position-runway.thresholdA;
         float x=Vector3.Dot(delta,axis)-half;
         float z=Airfield.Runway+delta.z*axis.x-delta.x*axis.z;
+        var point=new Vector2(x,z);
+        apron=AirportLayout.Apron.Contains(point) || AirportLayout.HangarApron.Contains(point)
+            || AirportLayout.GaApron.Contains(point);
         pad=Airfield.TurnPad(half,x,z);
-        taxi=!pad && (Airfield.Paved(half,x,z) || AirportLayout.TaxiJunction.Contains(new Vector2(x,z))
+        taxi=!pad && (Airfield.Paved(half,x,z) || AirportLayout.TaxiJunction.Contains(point)
             || AirportLayout.InTaxiFillet(x,z));
         return Mathf.Abs(x)<=half && Mathf.Abs(z-Airfield.Runway)<=(runway.width>0 ? runway.width : 30)*.5f;
     }
@@ -107,11 +125,11 @@ public static partial class CrewOps
             if (site)
             {
                 bool pad,nosePad,noseTaxi;
-                strip=OnStrip(pos,site.runway,out pad,out taxi);
-                bool nose=OnStrip(StandPlan.NoseWheel(pos,sim.Heading),site.runway,out nosePad,out noseTaxi);
+                strip=OnStrip(pos,site.runway,out pad,out taxi,out stand);
+                bool nose=OnStrip(StandPlan.NoseWheel(pos,sim.Heading),site.runway,out nosePad,out noseTaxi,out _);
                 runway=!airborne && (strip || nose || pad || nosePad);
                 taxi=(taxi || noseTaxi) && speed>.1f && !runway;
-                if (!runway && !taxi && site.stand)
+                if (!stand && !runway && !taxi && site.stand)
                 {
                     Vector3 origin;
                     Quaternion orientation;
@@ -121,21 +139,23 @@ public static partial class CrewOps
             }
         }
         bool guided=StandGuide.Active && StandGuide.Phase==StandPhase.Parked;
-        stand=!airborne && !taxi && FlightSafety.AtStand(runway,guided,stand,startingStand,T.ParkingBrake,speed);
+        stand=!airborne && FlightSafety.AtStand(runway,guided,stand,startingStand && !taxi,T.ParkingBrake,speed);
         onRunway=runway;
         bool landing=airborne && T.AGL<90 && (T.TargetSpeed==45 || T.TargetSpeed==55 || (T.GearDownCommand && T.VerticalSpeed<-.5f));
         bool power=T.ThrottleCmd!=null && System.Array.Exists(T.ThrottleCmd,x=>x>=.65f);
         bool required=safety.BeltPhase(dt,runway,airborne,landing,speed,power);
         bool secured=T.SeatbeltSign && CabinSeats.UnbeltedCount==0;
-        int due=safety.Step(dt,state.Leg,lights,runway,airborne,landing,stand,required,secured,taxi,result.liftoff,result.touchdown,strip);
+        int due=safety.Step(dt,state.Leg,lights,runway,airborne,landing,stand,required,secured,taxi,result.liftoff,result.touchdown,strip,
+            night: Mayday.Passengers.PassengerDirector.SlNightNow, moving: speed>.1f,
+            running: T.EngineRunning!=null && System.Array.IndexOf(T.EngineRunning,true)>=0);
         if ((due & FlightSafety.OffTakeoff)!=0) Fine(state,250,"ledger.crew.offtakeoff");
         if ((due & FlightSafety.OffLanding)!=0) Fine(state,250,"ledger.crew.offlanding");
         for (int i=0;i<FlightSafety.Count;i++)
             if ((due & (1<<i))!=0) Fine(state,fineAmounts[i],WarningKey(i));
     }
 
-    static readonly string[] fineKeys = {"ledger.crew.signals","ledger.crew.runway","ledger.crew.glare","ledger.crew.strobe","ledger.crew.belts","ledger.crew.taxi"};
-    static readonly int[] fineAmounts = {150,100,75,50,100,50};
+    static readonly string[] fineKeys = {"ledger.crew.signals","ledger.crew.runway","ledger.crew.glare","ledger.crew.strobe","ledger.crew.belts","ledger.crew.taxi","ledger.crew.nav","ledger.crew.beacon"};
+    static readonly int[] fineAmounts = {150,100,75,50,100,50,150,150};
     static string WarningKey(int i) => (1<<i)==FlightSafety.Belts && T.SeatbeltSign ? "ledger.crew.unbelted" : fineKeys[i];
     sealed class WarningCard
     {

@@ -54,9 +54,12 @@ public static partial class CrewOps {
   Vector3 eye=user.EyePosition;
   return Vector3.Distance(eye,ports.position)<3.4f && ports.InverseTransformPoint(eye).z<-.14f;
  }
+ static bool CanService(PlayerNet user){
+  return serviceOpen && Parked() && NearPorts(user) && HasHose(user);
+ }
  static void ServiceWatch(){
   if(svc.work==0){technician=null;return;}
-  if(!serviceOpen||!Parked()||!NearPorts(technician)||!HasHose(technician)){
+  if(!CanService(technician)){
    svc.work=0;technician=null;refreshState=0;
   }
  }
@@ -69,6 +72,7 @@ public static partial class CrewOps {
   ports.localScale=Vector3.one*.76f;
   BuildServiceHatch();
  }
+ static Transform speedRoot;
  static Transform[] brakeLeaves=new Transform[2];
  static void FitBrake(int i){
   var flap=original[i];if(!flap)return;

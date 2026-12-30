@@ -1,10 +1,77 @@
 using UnityEngine;
-using Mayday;
 using Mayday.Flight;
 using static CockpitLayout;
 
+// Implemented by the game's PlanePage. Keep its rendering and fault model in one place.
+public interface IPilotDiagnostics
+{
+    void Build(RectTransform parent, Vector2 size);
+    void OnShow(bool opened);
+    void Tick(float dt);
+    void OnHide();
+    void Dispose();
+}
+
 public static partial class CrewOps
 {
+    public static void MountDiagnostics(RectTransform root, IPilotDiagnostics page)
+    {
+        root.gameObject.AddComponent<PilotDiagnostics>().page = page;
+    }
+
+    // Lives on KrokiLayout so camera mode and unmounting follow the native screen.
+    public sealed class PilotDiagnostics : MonoBehaviour
+    {
+        internal IPilotDiagnostics page;
+        RectTransform panel;
+        bool shown;
+
+        void Update()
+        {
+            bool unlocked = Mayday.Skills.Level(PilotSkill) > 0;
+            if (unlocked && !panel)
+            {
+                panel = new GameObject("CrewOps Diagnostics", typeof(RectTransform)).GetComponent<RectTransform>();
+                panel.SetParent(transform, false);
+                // Keep the 1608 x 780 drawing undistorted. Extend only the sheet into the narrow margins.
+                var glass = ((RectTransform)transform).rect.size;
+                if (glass.x <= 0 || glass.y <= 0) glass = new Vector2(1024, 512);
+                panel.sizeDelta = new Vector2(1608, 780);
+                float scale = Mathf.Min(glass.x / 1608, glass.y / 780);
+                panel.localScale = Vector3.one * scale;
+                panel.anchoredPosition = Vector2.zero;
+                page.Build(panel, panel.sizeDelta);
+                var sheet = panel.Find("PlanePage/Sheet") as RectTransform;
+                if (sheet) sheet.sizeDelta += glass / scale - panel.sizeDelta;
+            }
+            if (!panel) return;
+            if (panel.gameObject.activeSelf != unlocked || (unlocked && !shown))
+            {
+                foreach (Transform child in transform)
+                    if (child != panel)
+                        child.gameObject.SetActive(!unlocked);
+                panel.gameObject.SetActive(unlocked);
+                if (unlocked)
+                {
+                    page.OnShow(true);
+                    foreach (var child in panel.GetComponentsInChildren<Transform>(true))
+                        child.gameObject.layer = gameObject.layer;
+                }
+                else page.OnHide();
+                shown = unlocked;
+            }
+            if (shown) page.Tick(Time.unscaledDeltaTime);
+        }
+
+        void OnDisable()
+        {
+            if (shown) page.OnHide();
+            shown = false;
+        }
+
+        void OnDestroy() => page?.Dispose();
+    }
+
 
     static void FitTablet(Transform frame)
     {

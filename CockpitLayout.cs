@@ -36,17 +36,13 @@ internal static class CockpitLayout
         internal const float HornX = 0, HornY = 4.065f, HornZ = 15.65f;
     }
 
-    // N4 · Козырёк. Ширина совпадает с N9. Триммер R01–R05 и АП P01.
+    // N4 · Козырёк. Ширина совпадает с N9. АП P01.
     internal static class Glare
     {
-        internal const float TrimHalfWidth = .016f, TrimScale = .34f, ModeScale = .42f;
         internal const float ApHitWidth = .117f, ApHitHeight = .116f, ApHitDepth = .086f;
         internal const float X = 0, Y = 3.712f, Height = .064f, Depth = .146f/3;
         internal const float Face = -.008f;
         internal static float Z => Dashboard.Rear - (Depth + Face)*PanelScale;
-        internal const float TrimX = -.187f, ModeX = -.151f, TrimStep = .020f, ModeStep = .024f;
-        internal const float TrimZ = -.018f, PressedZ = -.015f, HoverZ = -.021f;
-        internal const float TrimLabelX = -.024f, TrimLabelY = 0;
         internal const float ApX = .176f, ApY = 0, ApZ = -.009f;
         internal const float ApLeverY = -.026f, ApHitY = -.005f, ApScale = .53f;
         internal const float ApLabelX = -.118f, ApLabelY = 0;
@@ -59,12 +55,14 @@ internal static class CockpitLayout
         internal const float SideDepth = .163f/3, BezelDepth = .023f/3;
         internal static float SideZ => Dashboard.Rear - (.0015f + SideDepth)*SideScale;
         internal const float CenterX = .045f + MainShiftX, CenterY = 3.355f + MainShiftY, CenterScale = 1.24f;
-        internal static float CenterZ => Dashboard.Face - BezelDepth - (GlassZ + Depth/2)*CenterScale;
+        internal const float DualScale = .96f, DualX = .231f, DualY = CenterY + .033f;
+        internal static float CenterZ(float scale) => Dashboard.Face - BezelDepth - (GlassZ + Depth/2)*scale;
         internal const float SideWidth = .37f, Width = .445f, Height = .283f, Depth = .008f / 3, TextZ = -Depth / 2 - LabelGap, GlassZ = .033f;
         internal const float TabX = -.281f, TabY = 0, TabZ = GlassZ - TabDepth/2, TabStep = .065f;
         internal const float TabWidth = .107f, TabHeight = .055f, TabDepth = .016f / 3;
         internal const float TabFace = TabZ - TabDepth * .5f - LabelGap, TabHalfHit = TabWidth * .5f + .0015f;
-        internal static float TabCenter(int index) => TabY + (index - 1.5f) * TabStep;
+        internal static float ButtonX(int index,bool dual) => dual ? (index-1)*.142f : TabX;
+        internal static float ButtonY(int index,bool dual) => dual ? -.174f : TabY + (index-1)*TabStep;
         internal const int FaultRows = 8;
         internal static int FaultPages(int count) => System.Math.Max(1, (count + FaultRows - 1) / FaultRows);
         internal static float TapeY(float knots, float mark) => (mark - knots) * .00155f;
@@ -72,8 +70,13 @@ internal static class CockpitLayout
         internal static float TapeBound(float knots, float mark) => System.Math.Max(-TapeLimit, System.Math.Min(TapeLimit, TapeY(knots,mark)));
         internal static bool LandingTape(bool ground, bool crashed, float target) =>
             !ground && !crashed && (target == 45 || target == 55);
-        internal static bool ContainsTab(float x, float y) => System.Math.Abs(x - TabX) < TabHalfHit && System.Math.Abs(y - TabY) < 2 * TabStep;
-        internal static int TabIndex(float y) => System.Math.Max(0, System.Math.Min(3, (int)System.Math.Floor((y - TabY) / TabStep + 2)));
+        internal static int TabIndex(float x,float y,bool dual)
+        {
+            for(int i=0;i<3;i++)
+                if(System.Math.Abs(x-ButtonX(i,dual))<TabHalfHit && System.Math.Abs(y-ButtonY(i,dual))<TabHeight/2)
+                    return i;
+            return -1;
+        }
         internal const float WeatherFraction = .90f, WeatherGap = .0006f;
     }
 

@@ -3,6 +3,195 @@ using System.Linq;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 class Install {
+ // The original methods still handle effects, timing, replication and cleanup.
+ static void Weather(ModuleDefinition game,ModuleDefinition mod){
+  var wx=game.Types.Single(t=>t.Name=="WeatherSystem");
+  Func<string,MethodDefinition> native=name=>wx.Methods.Single(m=>m.Name==name);
+  Action<MethodDefinition,string> guard=(m,hook)=>{
+   var il=m.Body.GetILProcessor();
+   var first=m.Body.Instructions.First();
+   if(hook=="HoldWeather")il.InsertBefore(first,il.Create(OpCodes.Ldarg_1));
+   if(hook=="HoldGust")il.InsertBefore(first,il.Create(OpCodes.Ldarg_2));
+   il.InsertBefore(first,il.Create(OpCodes.Call,Hook(game,mod,hook)));
+   il.InsertBefore(first,il.Create(OpCodes.Brfalse,first));
+   if(m.ReturnType.MetadataType==MetadataType.Single)il.InsertBefore(first,il.Create(OpCodes.Ldc_R4,0f));
+   else if(m.ReturnType.MetadataType==MetadataType.Boolean)il.InsertBefore(first,il.Create(OpCodes.Ldc_I4_0));
+   else if(m.ReturnType.MetadataType!=MetadataType.Void)throw new Exception(m.FullName);
+   il.InsertBefore(first,il.Create(OpCodes.Ret));
+  };
+  foreach(var t in new[]{wx,game.Types.Single(x=>x.Name=="TornadoSystem")}){
+   guard(t.Methods.Single(m=>m.Name=="Weight"),"HoldWeather");
+   guard(t.Methods.Single(m=>m.Name=="Trigger"),"HoldWeather");
+  }
+  guard(native("FrontAllowed"),"PaidWeather");
+  guard(native("DailyStormWeight"),"PaidWeather");
+  guard(native("Escalate"),"PaidWeather");
+
+  guard(native("DistantFlashes"),"HideLightning");
+  guard(native("SkyAllows"),"HoldGust");
+  guard(wx.NestedTypes.Single(t=>t.Name=="DailyStormSource").Methods.Single(m=>m.Name=="Trigger"),"HoldWeather");
+
+  // All six branches land on this ldarg.0. Keep it as the branch target.
+  var leg=native("SetLegWeather").Body.GetILProcessor();
+  var join=leg.Body.Instructions.Single(i=>i.Offset==0x21e);
+  if(join.OpCode!=OpCodes.Ldarg_0)throw new Exception("weather profile");
+  var resume=join.Next;
+  leg.InsertBefore(resume,leg.Create(OpCodes.Call,native("get_LiveLeg")));
+  foreach(string field in new[]{"windTargetSpeed","cloudTarget"}){
+   leg.InsertBefore(resume,leg.Create(OpCodes.Ldarg_0));
+   leg.InsertBefore(resume,leg.Create(OpCodes.Ldflda,wx.Fields.Single(f=>f.Name==field)));
+  }
+  leg.InsertBefore(resume,leg.Create(OpCodes.Call,Hook(game,mod,"WeatherProfile")));
+  leg.InsertBefore(resume,leg.Create(OpCodes.Ldarg_0));
+  LongBranches(leg);
+
+  var tick=native("ServerTick").Body.GetILProcessor();
+  LongBranches(tick);
+  foreach(string effect in new[]{"Turbulence","Icing"}){
+   var setter=tick.Body.Instructions.Single(i=>i.Operand==native("set_"+effect));
+   tick.InsertBefore(setter,tick.Create(OpCodes.Call,Hook(game,mod,"Forecast"+effect)));
+  }
+  var at=tick.Body.Instructions[2];
+  if(at.Previous.OpCode!=OpCodes.Stloc_0 || tick.Body.Variables[0].VariableType.MetadataType!=MetadataType.Double)
+   throw new Exception("weather clock");
+  var action=new VariableDefinition(game.TypeSystem.Int32);
+  tick.Body.Variables.Add(action);
+  var front=tick.Create(OpCodes.Ldarg_0);
+  foreach(var step in new[]{
+   tick.Create(OpCodes.Ldarg_1),tick.Create(OpCodes.Call,Hook(game,mod,"StepWeather")),
+   tick.Create(OpCodes.Stloc,action),tick.Create(OpCodes.Ldloc,action),tick.Create(OpCodes.Brfalse,at),
+   tick.Create(OpCodes.Ldloc,action),tick.Create(OpCodes.Ldc_I4_5),tick.Create(OpCodes.Bne_Un,front),
+   tick.Create(OpCodes.Ldarg_0),tick.Create(OpCodes.Call,native("BeginRow")),
+   tick.Create(OpCodes.Ldarg_0),tick.Create(OpCodes.Call,native("PickStrikeTarget")),
+   tick.Create(OpCodes.Ldc_I4_0),tick.Create(OpCodes.Ldc_I4_0),tick.Create(OpCodes.Ldc_I4_M1),
+   tick.Create(OpCodes.Call,native("ServerBeginCharge")),tick.Create(OpCodes.Br,at),
+   front,tick.Create(OpCodes.Ldloc,action),tick.Create(OpCodes.Ldc_R4,.65f),
+   tick.Create(OpCodes.Ldc_R4,65f),tick.Create(OpCodes.Ldloc_0),tick.Create(OpCodes.Call,native("StartFront"))
+  })tick.InsertBefore(at,step);
+ }
+ static void TabletAndDisplays(ModuleDefinition game,ModuleDefinition mod){
+  Func<string,string,ILProcessor> body=(type,name)=>game.Types.Single(t=>t.Name==type)
+   .Methods.Single(m=>m.Name==name).Body.GetILProcessor();
+
+  // Extend the same list and lookup used by the game for groups, saves and replication.
+  var faults=body("FaultToggles","EnsureList");
+  var sort=faults.Body.Instructions.Single(i=>i.Offset==0x23d);
+  if(sort.OpCode!=OpCodes.Ldsfld || ((FieldReference)sort.Operand).Name!="list")throw new Exception("fault list");
+  foreach(string field in new[]{"list","byKey"})
+   faults.InsertBefore(sort,faults.Create(OpCodes.Ldsfld,faults.Body.Method.DeclaringType.Fields.Single(f=>f.Name==field)));
+  faults.InsertBefore(sort,faults.Create(OpCodes.Call,Hook(game,mod,"RegisterLampFaults")));
+  var open=body("FaultTogglesScreen","OnOpen");
+  var ready=open.Body.Instructions.Single(i=>i.OpCode==OpCodes.Ret);
+  foreach(string field in new[]{"doneBtn","note"}){
+   open.InsertBefore(ready,open.Create(OpCodes.Ldarg_0));
+   open.InsertBefore(ready,open.Create(OpCodes.Ldfld,open.Body.Method.DeclaringType.Fields.Single(f=>f.Name==field)));
+  }
+  open.InsertBefore(ready,open.Create(OpCodes.Call,Hook(game,mod,"OpenFaultMenu")));
+  var press=body("FaultTogglesScreen","PressRow");
+  var toggle=press.Body.Instructions.First();
+  press.InsertBefore(toggle,press.Create(OpCodes.Ldarg_1));
+  press.InsertBefore(toggle,press.Create(OpCodes.Call,Hook(game,mod,"TryTriggerFault")));
+  press.InsertBefore(toggle,press.Create(OpCodes.Brfalse,toggle));
+  press.InsertBefore(toggle,press.Create(OpCodes.Ret));
+
+  // Shown is shared by the pill layout, Q/E navigation and direct requests.
+  var shown=body("TabPanelScreen","Shown");
+  var firstTab=shown.Body.Instructions.First();
+  foreach(var op in new[]{shown.Create(OpCodes.Ldarg_0),shown.Create(OpCodes.Call,Hook(game,mod,"AllowTabletTab")),
+    shown.Create(OpCodes.Brtrue,firstTab),shown.Create(OpCodes.Ldc_I4_0),shown.Create(OpCodes.Ret)})
+   shown.InsertBefore(firstTab,op);
+  foreach(var name in new[]{"LayoutPills","Update"}){
+   var pills=body("TabPanelScreen",name);
+   var lang=pills.Body.Instructions.Single(i=>i.Operand is MethodReference && ((MethodReference)i.Operand).Name=="get_LangVersion");
+   pills.InsertAfter(lang,pills.Create(OpCodes.Call,Hook(game,mod,"TabletLayoutVersion")));
+   LongBranches(pills);
+  }
+
+  // Give the cockpit its own page instance, independent of the handheld page.
+  var page=game.Types.Single(t=>t.Name=="PlanePage");
+  var contract=mod.GetType("IPilotDiagnostics");
+  foreach(var member in contract.Methods)
+   if(!page.Methods.Any(m=>m.IsPublic && m.IsVirtual && m.Name==member.Name &&
+       m.ReturnType.FullName==member.ReturnType.FullName &&
+       m.Parameters.Select(p=>p.ParameterType.FullName).SequenceEqual(member.Parameters.Select(p=>p.ParameterType.FullName))))
+    throw new Exception(member.FullName);
+  page.Interfaces.Add(new InterfaceImplementation(game.ImportReference(contract)));
+  var ctor=page.Methods.Single(m=>m.Name==".ctor" && !m.HasParameters);
+  ctor.IsAssembly=true;
+  var blueprint=body("OverheadKrokiLayout","Build");
+  var blueprintEnd=blueprint.Body.Instructions.Single(i=>i.OpCode==OpCodes.Ret);
+  var root=blueprint.Body.Method.DeclaringType.Fields.Single(f=>f.Name=="root");
+  blueprint.InsertBefore(blueprintEnd,blueprint.Create(OpCodes.Dup));
+  blueprint.InsertBefore(blueprintEnd,blueprint.Create(OpCodes.Ldfld,root));
+  blueprint.InsertBefore(blueprintEnd,blueprint.Create(OpCodes.Newobj,ctor));
+  blueprint.InsertBefore(blueprintEnd,blueprint.Create(OpCodes.Call,Hook(game,mod,"MountDiagnostics")));
+
+  // Hide only the tablet's low-level warnings. Fuel quantities, leaks, open caps
+  // and the flight deck's own PlaneFaults remain untouched.
+  foreach(var il in new[]{body("PlaneStatusModel","Telemetry"),body("PlanePage","UpdateFuel")}){
+   var limits=il.Body.Instructions.Where(i=>i.OpCode==OpCodes.Ldsfld &&
+    ((FieldReference)i.Operand).FullName=="System.Single Mayday.PlaneFaults::FuelLow").ToArray();
+   if(limits.Length!=(il.Body.Method.Name=="Telemetry"?2:1))throw new Exception("tablet fuel levels");
+   foreach(var limit in limits){limit.OpCode=OpCodes.Ldc_R4;limit.Operand=-1f;}
+  }
+  var parts=body("PlaneStatusModel","PartsOf");
+  var key=parts.Body.Instructions.Single(i=>i.Offset==0x1c4);
+  if(key.OpCode!=OpCodes.Ldloc_2 || key.Next.OpCode!=OpCodes.Ldc_I4_S || (sbyte)key.Next.Operand!=10)
+   throw new Exception("tablet tank key");
+  parts.InsertBefore(key,parts.Create(OpCodes.Ldloc_2));
+  parts.InsertBefore(key,parts.Create(OpCodes.Brtrue_S,key));
+  parts.InsertBefore(key,parts.Create(OpCodes.Ldc_I4_0));
+  parts.InsertBefore(key,parts.Create(OpCodes.Ret));
+
+  // Append before the stock validator assigns indices, prices and save keys.
+  var load=body("SkillData","Load");
+  var parsed=load.Body.Instructions.Single(i=>i.Operand is MethodReference && ((MethodReference)i.Operand).Name=="FromJson");
+  load.InsertAfter(parsed,load.Create(OpCodes.Call,Hook(game,mod,"CrewSkill")));
+
+  var ink=game.Types.Single(t=>t.Name=="SkillTreeInk");
+  ink.Fields.Single(f=>f.Name=="Branches").Constant=5;
+  var init=body("SkillTreeInk",".cctor");
+  var end=init.Body.Instructions.Last();
+  foreach(string field in new[]{"BranchIds","BranchKeys","HubIcons","HubDirs","BranchColours","LockedColours","RimColours"})
+   init.InsertBefore(end,init.Create(OpCodes.Ldsflda,ink.Fields.Single(f=>f.Name==field)));
+  init.InsertBefore(end,init.Create(OpCodes.Call,Hook(game,mod,"CrewBranch")));
+
+  var icon=body("SkillTreeInk","Icon");
+  var first=icon.Body.Instructions.First();
+  var fallback=icon.Create(OpCodes.Pop);
+  foreach(var step in new[]{icon.Create(OpCodes.Ldarg_0),icon.Create(OpCodes.Call,Hook(game,mod,"CrewSkillIcon")),
+   icon.Create(OpCodes.Dup),icon.Create(OpCodes.Brfalse_S,fallback),icon.Create(OpCodes.Ret),fallback})
+   icon.InsertBefore(first,step);
+
+  // The compiler inlined Branches and Branches-1. Other fours are card rows,
+  // link drawing passes and node states and must stay unchanged.
+  Action<string,string,int,OpCode,OpCode> change=(type,name,offset,oldOp,newOp)=>{
+   var op=body(type,name).Body.Instructions.Single(i=>i.Offset==offset);
+   if(op.OpCode!=oldOp)throw new Exception(type+"."+name+" branch count");
+   op.OpCode=newOp;
+  };
+  foreach(string name in new[]{"Branch","BranchId","BranchKey","HubIcon","HubDir","LockedFill","Rim"})
+   change("SkillTreeInk",name,7,OpCodes.Ldc_I4_3,OpCodes.Ldc_I4_4);
+  change("SkillTreeView","FrameBranch",2,OpCodes.Ldc_I4_3,OpCodes.Ldc_I4_4);
+  Action<string,string,int[]> expand=(type,name,offsets)=>{
+   foreach(int offset in offsets)change(type,name,offset,OpCodes.Ldc_I4_4,OpCodes.Ldc_I4_5);
+  };
+  expand("SkillTreeLayout",".ctor",new[]{1,0xd});
+  expand("SkillTreeLayout","Build",new[]{0x352});
+  expand("SkillTreeLayout","Even",new[]{0x2e});
+  expand("SkillTreeLayout","Check",new[]{0x8c});
+  expand("SkillTreeView",".ctor",new[]{0x17});
+  expand("SkillTreeView",".cctor",new[]{0x43,0x4c,0x55});
+  expand("SkillTreeView","BuildNodes",new[]{0x52,0xba});
+  expand("SkillTreeView","Refresh",new[]{0x344});
+  expand("SkillTreeView","TreeRect",new[]{0x4f});
+  expand("SkillTreeView","NearestBranch",new[]{0xbb});
+  expand("SkillTreeView","EmptyHubs",new[]{0x1e});
+  expand("SkillTreeView","Layout",new[]{0x1a0});
+ }
+ static MethodReference Hook(ModuleDefinition game,ModuleDefinition mod,string name){
+  return game.ImportReference(mod.GetType("CrewOps").Methods.Single(m=>m.Name==name));
+ }
  static void LongBranches(ILProcessor body){
   foreach(var i in body.Body.Instructions.Where(i=>i.OpCode.OperandType==OperandType.ShortInlineBrTarget))
    i.OpCode=(OpCode)typeof(OpCodes).GetFields().Select(f=>(OpCode)f.GetValue(null)).Single(o=>o.Name==i.OpCode.Name.Substring(0,i.OpCode.Name.Length-2));
@@ -13,12 +202,12 @@ class Install {
   if(range.First().Offset!=start || range.Last().Next.Offset!=end)throw new Exception(name);
   foreach(var i in range){i.OpCode=OpCodes.Nop;i.Operand=null;}
   range[0].OpCode=OpCodes.Call;
-  range[0].Operand=game.ImportReference(mod.GetType("CrewOps").Methods.Single(m=>m.Name==name));
+  range[0].Operand=Hook(game,mod,name);
  }
- static void StairConstant(ILProcessor body,int offset,float expected,float value){
+ static void FloatConstant(ILProcessor body,int offset,float expected,float value){
   var op=body.Body.Instructions.Single(i=>i.Offset==offset);
   if(op.OpCode!=OpCodes.Ldc_R4 || Math.Abs((float)op.Operand-expected)>.00001f)
-   throw new Exception(body.Body.Method.Name+" stair constant "+offset);
+   throw new Exception(body.Body.Method.Name+" float constant "+offset);
   op.Operand=value;
  }
  // Unity inlines const floats, including the runway centre and both edges.
@@ -29,7 +218,7 @@ class Install {
   Func<string,float> metres=n=>(float)layout.Fields.Single(f=>f.Name==n).Constant;
   var types=game.GetTypes().ToArray();
   Func<string,string,MethodDefinition> find=(t,n)=>types.Single(x=>x.Name==t).Methods.Single(m=>m.Name==n && (n!="TakeoffPath" || m.Parameters.Count==5));
-  Func<string,MethodReference> hook=name=>game.ImportReference(mod.GetType("CrewOps").Methods.Single(m=>m.Name==name));
+  Func<string,MethodReference> hook=name=>Hook(game,mod,name);
   float delta=metres("Runway")-75f;
   var axis=types.Single(t=>t.Name=="AirportLayout").Fields.Single(f=>f.Name=="RunwayZ");
   if((float)axis.Constant!=75f)throw new Exception("AirportLayout.RunwayZ");
@@ -47,10 +236,10 @@ class Install {
   move("AirportBuilder","UpdateRunwayInfo",new[]{0x32,0x54});
   move("AirportBuilder","PlacePapi",new[]{0x21});
   // Keep the fence outside the wing sweep on the new parallel lane.
-  StairConstant(find("AirportBuilder","Fences").Body.GetILProcessor(),0x10f,58f,49f);
+  FloatConstant(find("AirportBuilder","Fences").Body.GetILProcessor(),0x10f,58f,49f);
   move("<PlaceLights>d__128","MoveNext",new[]{0x45});
   move("AirportLayout",".cctor",new[]{0x20d});
-  StairConstant(find("AirportLayout",".cctor").Body.GetILProcessor(),0xb9,60.5f,metres("Start"));
+  FloatConstant(find("AirportLayout",".cctor").Body.GetILProcessor(),0xb9,60.5f,metres("Start"));
   const string paving="AirportPaving";
   move(paving,"BuildPavement",new[]{0x494,0x49b,0x4eb,0x4f1,0x507,0x513,0x544,0x54a,0x560,0x566,0x588,0x595,0x656});
   move(paving,"Skirts",new[]{0xd3,0xde,0xfb,0x106,0x11d,0x12e});
@@ -158,17 +347,90 @@ class Install {
   // The new route has three forward turns instead of the old on-runway U-turn.
   pivot.OpCode=OpCodes.Ldc_I4_0;
  }
+ // The source DLL is hash-checked by Build.Common.ps1. Offsets refer to its original IL.
+ static void FlightPacing(ModuleDefinition game,ModuleDefinition mod){
+  float distance=(float)mod.GetType("FlightPace").Fields.Single(f=>f.Name=="Distance").Constant;
+  if(!(distance>0) || float.IsInfinity(distance))throw new Exception("Invalid flight distance multiplier");
+  float rate=1f/distance;
+  Func<string,string,ILProcessor> body=(type,name)=>game.Types.Single(t=>t.Name==type)
+   .Methods.Single(m=>m.Name==name).Body.GetILProcessor();
+  // Scale values on the stack, never absolute timestamps or the engine's frame delta.
+  Action<string,string,float,int[]> scale=(type,name,k,offsets)=>{
+   var il=body(type,name);
+   bool wide=il.Body.Method.ReturnType.MetadataType==MetadataType.Double;
+   foreach(int offset in offsets){
+    var at=il.Body.Instructions.Single(i=>i.Offset==offset);
+    var next=at.Next;
+    il.InsertBefore(next,wide?il.Create(OpCodes.Ldc_R8,(double)k):il.Create(OpCodes.Ldc_R4,k));
+    il.InsertBefore(next,il.Create(OpCodes.Mul));
+   }
+   LongBranches(il);
+  };
+
+  // Multiply AFTER the vanilla distance caps and route variation.
+  scale("RouteGenerator","LegDistance",distance,new[]{0x54});
+  scale("AirportEconomy","TargetDistance",distance,new[]{0x1c});
+  // Start and continuous fuel draw. Leave leaks, refuelling and the fixed reserve alone.
+  scale("EngineUnit","ServerTick",rate,new[]{0xef,0x257});
+  scale("AirportEconomy","FuelNeeded",rate,new[]{0x7});
+  scale("FuelRangeModel",".cctor",rate,new[]{0xb7});
+  scale("FuelRangeModel","Ground",rate,new[]{0x58});
+  scale("FuelRangeModel","Reseed",rate,new[]{0});
+  scale("PartWear","LegSeconds",distance,new[]{0x27,0x96,0x9c});
+  scale("BulbBurstTuning","RatePerSecond",rate,new[]{0x1c});
+  scale("LavBulbTuning","get_LitWearPerSecond",rate,new[]{0x24});
+
+  // Initial and subsequent requests, toilet needs, disruptive behaviour and cabin incidents.
+  scale("Passenger","ServerOnTakeoff",distance,new[]{0x61,0x76});
+  scale("Passenger","RequestInterval",distance,new[]{0x27});
+  scale("Passenger","TickSeated",distance,new[]{0x261});
+  scale("Passenger","TickNeeds",rate,new[]{0x323,0x47e});
+  scale("PassengerDirector","PmInterval",distance,new[]{0x6b});
+  scale("PassengerDirector","SmkInterval",distance,new[]{0x4d});
+  scale("PassengerDirector","PmRoll",distance,new[]{0x41,0x1a3});
+  scale("PassengerDirector","SmkRoll",distance,new[]{0x32});
+
+  const string dir="FailureDirector";
+  scale(dir,"Interval",distance,new[]{6});
+  scale(dir,"QuietLimit",distance,new[]{0x15});
+  scale(dir,"BeginLeg",distance,new[]{0xfc});
+  scale(dir,"ServerTick",distance,new[]{0xd2,0x119,0x16a});
+  scale(dir,"HalfObserving",distance,new[]{0xc});
+  scale(dir,"TutorialScale",distance,new[]{0x12,0x18,0x1e,0x24});
+  // ETA already reflects real distance. Scale only fixed bounds, fallback draws and repeat gaps.
+  scale(dir,"RollBig",distance,new[]{0x32,0x4e,0x53});
+  scale(dir,"RollWeather",distance,new[]{0x3f,0x5d,0x64,0x69,0x98,0x9f});
+  scale(dir,"NewLegAdded",distance,new[]{0xc0,0xdc,0xe1});
+  scale(dir,"get_AddedGapNow",distance,new[]{0xd});
+  scale(dir,"get_BigBreatherNow",distance,new[]{0xd});
+  scale(dir,"WeatherAgainAfterFire",distance,new[]{0x26});
+  scale(dir,"BigAgainAfterFire",distance,new[]{0x30});
+  // FirstMoment clamps internally in stock seconds.
+  scale(dir,"FirstLegBegin",rate,new[]{0x30,0x187});
+  scale(dir,"FirstLegBegin",distance,new[]{0x40,0x197});
+  scale("WeatherSystem","FrontServer",distance,new[]{0x42,0x8d,0x15d,0x267});
+  scale("WeatherSystem","LegBirdsTick",rate,new[]{7});
+
+  // Keep the day/night forecast aligned with the slower airborne clock.
+  scale("WorldEnvironment","TypicalFlightSeconds",rate,new[]{0xb});
+  scale("WorldEnvironment","LivePrediction",rate,new[]{0x6b});
+  var clock=body("WorldEnvironment","WantedRate");
+  clock.InsertBefore(clock.Body.Instructions.Last(),clock.Create(OpCodes.Call,Hook(game,mod,"FlightClockRate")));
+ }
  static void Main(string[] args){
  var r=new DefaultAssemblyResolver();r.AddSearchDirectory(args[0]);
  var opts=new ReaderParameters{AssemblyResolver=r};
  var mod=ModuleDefinition.ReadModule("CrewOps.dll",opts);
  foreach(var m in mod.GetMemberReferences())if(m.Resolve()==null)throw new Exception(m.FullName);
  var a=ModuleDefinition.ReadModule("patched.dll",opts);
+ FlightPacing(a,mod);
  Airports(a,mod);
+ Weather(a,mod);
+ TabletAndDisplays(a,mod);
  var w=a.Types.Single(t=>t.Name=="WorldManager");
  var tick=w.Methods.Single(m=>m.Name=="Update").Body.GetILProcessor();
  Action<ILProcessor,Instruction,string> add=(il,b,name)=>{
- var f=a.ImportReference(mod.GetType("CrewOps").Methods.Single(m=>m.Name==name));
+ var f=Hook(a,mod,name);
  il.InsertBefore(b,il.Create(OpCodes.Call,f));};
  var first=tick.Body.Instructions.First();
  add(tick,first,"Tick");
@@ -178,9 +440,10 @@ class Install {
  var input=a.Types.Single(t=>t.Name=="PlaneFlight").Methods.Single(m=>m.Name=="ClientPilotInput").Body.GetILProcessor();
  var point=input.Body.Instructions.Single(i=>i.Offset==0x177);
  if(((MethodReference)point.Previous.Operand).Name!="Steer")throw new Exception();
- foreach(var i in input.Body.Instructions)if(i.OpCode.OperandType==OperandType.ShortInlineBrTarget)
- i.OpCode=(OpCode)typeof(OpCodes).GetFields().Select(f=>(OpCode)f.GetValue(null)).Single(o=>o.Name==i.OpCode.Name.Substring(0,i.OpCode.Name.Length-2));
+ LongBranches(input);
  foreach(int n in new[]{4,5,6})input.InsertBefore(point,input.Create(OpCodes.Ldloca_S,input.Body.Variables[n]));
+ // ThrottleAxis remains on the stack until PackSigned. Filter it with the three axes.
+ input.InsertBefore(point,input.Create(OpCodes.Ldarg_1));
  add(input,point,"Controls");
 
  var book=a.Types.Single(t=>t.Name=="FlightManualContent");
@@ -208,11 +471,39 @@ class Install {
  var flapDelta=gear.Body.Instructions.Single(i=>i.Offset==0x83);
  if(flapDelta.OpCode!=OpCodes.Div || (float)flapDelta.Previous.Operand!=3f)throw new Exception("flap travel");
  add(gear,flapDelta.Next,"FlapTravel");
+ // Use the simulator's actual extension, including partial travel and jams.
+ foreach(var call in gear.Body.Instructions.Where(i=>i.Offset==0x107 || i.Offset==0x208).ToArray()){
+  bool alpha=call.Offset==0x107;
+  if(((MethodReference)call.Operand).Name!=(alpha?"AlphaRequired":"StallSpeed"))throw new Exception("lift");
+  var next=call.Next;
+  gear.InsertBefore(next,gear.Create(OpCodes.Ldarg_0));
+  add(gear,next,alpha?"RequiredAlpha":"StallThreshold");
+ }
+ // Replace just (1 + gear*.15 + flap*.1), retaining the stock multiplier and v².
+ var drag=gear.Body.Instructions.Where(i=>i.Offset>=0x54a && i.Offset<0x569).ToArray();
+ if(drag.Length!=11 || ((FieldReference)drag[2].Operand).Name!="GearPos" ||
+    ((FieldReference)drag[7].Operand).Name!="FlapPos" || drag.Last().Next.OpCode!=OpCodes.Mul)throw new Exception("drag");
+ drag[0].OpCode=OpCodes.Ldarg_0;drag[0].Operand=null;
+ drag[1].OpCode=OpCodes.Call;drag[1].Operand=Hook(a,mod,"AirframeDrag");
+ foreach(var op in drag.Skip(2))gear.Remove(op);
+ // Divide net thrust minus drag by relative mass before subtracting gravity.
+ var gravity=gear.Body.Instructions.Single(i=>i.Offset==0x6bd);
+ if(gravity.Previous.OpCode!=OpCodes.Sub || gravity.OpCode!=OpCodes.Ldc_R4 || (float)gravity.Operand!=9.81f)throw new Exception("mass");
+ add(gear,gravity,"NetAcceleration");
  LongBranches(gear);
  var step=method("PlaneFlight","ServerStep");
+ // Reduce the pilot command before ApLandWheels and taxi assistance add their own braking.
+ var pedal=step.Body.Instructions.Single(i=>i.Offset==0x7ec);
+ if(pedal.OpCode!=OpCodes.Stfld || ((FieldReference)pedal.Operand).Name!="brakes")throw new Exception("wheel brakes");
+ add(step,pedal,"WheelBrake");
  // At this join the physics result is populated, before landing/crash handlers.
  var afterSim=step.Body.Instructions.Single(i=>i.Offset==0xa0c);
  var simulation=step.Body.Method.DeclaringType.Fields.Single(f=>f.Name=="sim");
+ // UpdateCrosswind replaces Wind every step. Add ambient wind before external forces.
+ var wind=step.Body.Instructions.Single(i=>i.Operand is MethodReference w && w.Name=="UpdateCrosswind").Next;
+ step.InsertBefore(wind,step.Create(OpCodes.Ldarg_0));
+ step.InsertBefore(wind,step.Create(OpCodes.Ldfld,simulation));
+ add(step,wind,"AmbientWind");
  if(afterSim.OpCode!=OpCodes.Ldarg_0 || step.Body.Variables[19].VariableType.Name!="StepResult")throw new Exception("safety step");
  var safetyResume=afterSim.Next;
  step.InsertBefore(safetyResume,step.Create(OpCodes.Ldarg_0));
@@ -230,6 +521,8 @@ class Install {
   yawInput.Next.OpCode=OpCodes.Ldc_R4;yawInput.Next.Operand=.60f;
   step.InsertAfter(yawInput.Next,step.Create(OpCodes.Mul));
  }
+ // Disable the extra 12 deg/s pivot below 1.2 m/s. Wheel steering remains active.
+ FloatConstant(step,0x948,1.2f,0);
  LongBranches(step);
  var taxiYaw=gear.Body.Instructions.Single(i=>i.Offset==0xbdf);
  if((float)taxiYaw.Operand!=6f)throw new Exception("ground rudder");
@@ -256,7 +549,7 @@ class Install {
   if(read.OpCode!=OpCodes.Ldfld || ((FieldReference)read.Operand).Name!=rate)
    throw new Exception("snapshot "+rate);
   read.OpCode=OpCodes.Call;
-  read.Operand=a.ImportReference(mod.GetType("CrewOps").Methods.Single(m=>m.Name=="Snapshot"+rate));
+  read.Operand=Hook(a,mod,"Snapshot"+rate);
  }
  foreach(int acroOffset in new[]{0x37c,0x3ae,0xa9e,0x9e9}){
   var clamp=gear.Body.Instructions.Single(i=>i.Offset==acroOffset);
@@ -266,7 +559,7 @@ class Install {
    clamp.Previous.OpCode=OpCodes.Ldarg_1;clamp.Previous.Operand=null;
   }
   var hook=acroOffset==0x9e9?"FreePath":acroOffset==0x37c?"FreePitch":"FreeRoll";
-  clamp.Operand=a.ImportReference(mod.GetType("CrewOps").Methods.Single(m=>m.Name==hook));
+  clamp.Operand=Hook(a,mod,hook);
  }
  var blend=method("FlightSnapshot","BlendRest").Body.Instructions;
  var pitchBlend=blend.Single(i=>i.Offset==0x2b);
@@ -281,9 +574,6 @@ class Install {
   limit.OpCode=OpCodes.Nop;limit.Operand=null;
  }
  pitchPredict.Operand=rollPredict.Operand;
- var mul=step.Body.Instructions.Single(i=>i.Offset==0x862);
- if(((FieldReference)mul.Operand).Name!="dragMul")throw new Exception("drag");
- add(step,mul,"Drag");
  // Reuse the game's rejection and automatic shutoff paths when the tank runs dry.
  foreach(var name in new[]{"ServerButton","ServerTick"}){
   var machine=method("HotWaterMachine",name);
@@ -313,6 +603,9 @@ class Install {
  anim.InsertBefore(pose,anim.Create(OpCodes.Ldarg_0));
  anim.InsertBefore(pose,anim.Create(OpCodes.Ldloc_0));
  add(anim,pose,"Extend");
+ var nosePose=method("ExteriorAnimator","Gear").Body.Instructions.Single(i=>i.Offset==0x32);
+ if(((MethodReference)nosePose.Operand).Name!="Apply")throw new Exception("nose steering");
+ nosePose.OpCode=OpCodes.Call;nosePose.Operand=Hook(a,mod,"SteerNose");
  var yaw=anim.Body.Instructions.Single(i=>i.Offset==0x168);
  if(((MethodReference)yaw.Operand).Name!="get_Rudder")throw new Exception("rudder");
  add(anim,yaw.Next,"RudderTarget");
@@ -329,22 +622,34 @@ class Install {
  add(photo,photoEnd,"ApplyFreecam");
  var blocked=method("GameInput","get_Blocked");
  add(blocked,blocked.Body.Instructions.Last(),"CameraBlocksInput");
- // Keep saved bindings unchanged. Match both sides of the stock checks
- // for overlapping seat/drop and rudder/interaction keys.
- foreach(string consumer in new[]{"KeyDown","KeyHeld","KeyUp","ExitSeatKeyDown","get_ExitSharesDrop","Label","WithoutInteractRudder"}){
-  var keys=method(consumer=="WithoutInteractRudder"?"PlaneFlight":"GameInput",consumer);
-  var calls=keys.Body.Instructions.Where(i=>i.OpCode==OpCodes.Call &&
-   ((MethodReference)i.Operand).FullName=="UnityEngine.InputSystem.Key Mayday.GameInput::KeyFor(System.String)").ToArray();
-  if(calls.Length!=(consumer=="WithoutInteractRudder"?3:consumer=="get_ExitSharesDrop"?2:1))
-   throw new Exception("bindings "+consumer);
-  foreach(var call in calls)
-   call.Operand=a.ImportReference(mod.GetType("CrewOps").Methods.Single(m=>m.Name=="PilotKeyFor"));
-  if(consumer=="Label"){
-   var labelEnd=keys.Body.Instructions.Last();
-   keys.InsertBefore(labelEnd,keys.Create(OpCodes.Ldarg_0));
-   add(keys,labelEnd,"PilotLabel");
-  }
- }
+ // Extend the native action catalog before settings load. The game handles
+ // rebinding, saving, reset, controller axes and the two rudder actions.
+ Func<string,MethodReference> binding=name=>a.ImportReference(mod.GetType("CrewBindings").Methods.Single(m=>m.Name==name));
+ var keyInit=method("GameInput",".cctor");
+ var catalog=keyInit.Body.Method.DeclaringType.Fields.Single(f=>f.Name=="Actions");
+ var defaults=keyInit.Body.Method.DeclaringType.Fields.Single(f=>f.Name=="defaults");
+ var keysReady=keyInit.Body.Instructions.Single(i=>i.OpCode==OpCodes.Stsfld && i.Operand==defaults).Next;
+ keyInit.InsertBefore(keysReady,keyInit.Create(OpCodes.Ldsfld,catalog));
+ keyInit.InsertBefore(keysReady,keyInit.Create(OpCodes.Ldsfld,defaults));
+ keyInit.InsertBefore(keysReady,keyInit.Create(OpCodes.Call,binding("Register")));
+ keyInit.InsertBefore(keysReady,keyInit.Create(OpCodes.Stsfld,catalog));
+
+ var groups=method("SettingsRows","ActionGroup");
+ var foot=groups.Body.Instructions.Single(i=>i.OpCode==OpCodes.Ldc_I4_0 && i.Next.OpCode==OpCodes.Ret);
+ foot.OpCode=OpCodes.Ldarg_0;
+ groups.InsertAfter(foot,groups.Create(OpCodes.Call,binding("Group")));
+ var share=method("GameInput","SharesKeyByContext");
+ var stock=share.Body.Instructions.First();
+ share.InsertBefore(stock,share.Create(OpCodes.Ldarg_0));
+ share.InsertBefore(stock,share.Create(OpCodes.Ldarg_1));
+ share.InsertBefore(stock,share.Create(OpCodes.Call,binding("SeparateCameraKeys")));
+ share.InsertBefore(stock,share.Create(OpCodes.Brfalse_S,stock));
+ share.InsertBefore(stock,share.Create(OpCodes.Ldc_I4_1));
+ share.InsertBefore(stock,share.Create(OpCodes.Ret));
+ var labels=method("GameInput","Label");
+ var labelEnd=labels.Body.Instructions.Last();
+ labels.InsertBefore(labelEnd,labels.Create(OpCodes.Ldarg_0));
+ add(labels,labelEnd,"PilotLabel");
  // Keep the stock gameplay and hand-block checks before reading the mouse.
  int phase=0;
  foreach(string suffix in new[]{"Down","Held","Up"}){
@@ -416,7 +721,8 @@ class Install {
  var ext=method("PlaneExteriorLights","LateUpdate");
  var setLand=ext.Body.Instructions.Single(i=>i.Offset==0x2ac);
  if(((VariableDefinition)setLand.Previous.Operand).Index!=19)throw new Exception("landing lights");
- add(ext,setLand,"LandingPower");
+ // The mod supplies both beams at the new wing stations. Suppress the old pair.
+ ext.InsertBefore(setLand,ext.Create(OpCodes.Ldc_I4_0));
  ext.InsertBefore(setLand,ext.Create(OpCodes.Stloc_S,ext.Body.Variables[19]));
  // The two exterior renderers have independent power and flight-state gates.
  // Retain original blink phases, lens damage and the separate landing circuit.
@@ -425,7 +731,7 @@ class Install {
  foreach(int off in new[]{0x227,0x243,0x257}){
   var nav=ext.Body.Instructions.Single(i=>i.Offset==off);
   if(nav.OpCode!=OpCodes.Ldloc_0)throw new Exception("navigation lights");
-  nav.OpCode=OpCodes.Call;nav.Operand=a.ImportReference(mod.GetType("CrewOps").Methods.Single(m=>m.Name=="NavOn"));
+  nav.OpCode=OpCodes.Call;nav.Operand=Hook(a,mod,"NavOn");
  }
  var lamps=method("ExteriorAnimator","Lights");
  // Only boost the physical lights. Leave the flare sprites at stock intensity.
@@ -560,25 +866,25 @@ class Install {
  foreach(var getter in new[]{"get_StairsBottom","get_StairsRampFoot","get_StairsRampTop"}){
   var path=method("PaxGeo",getter);
   float x=getter=="get_StairsBottom"?-3.6f:getter=="get_StairsRampFoot"?-3.29f:-1.1f;
-  StairConstant(path,5,x,x*k18);
-  if(getter!="get_StairsRampTop")StairConstant(path,10,0,-.64f);
+  FloatConstant(path,5,x,x*k18);
+  if(getter!="get_StairsRampTop")FloatConstant(path,10,0,-.64f);
  }
  var board=method("Passenger","PlanBoarding");
- StairConstant(board,0xa7,-3.29f,-3.29f*k18);
- StairConstant(board,0xc6,-1.1f,-1.1f*k18);
- StairConstant(steps,0x2b,-3.31f,-3.31f*k18);
- StairConstant(steps,0x47,-3.29f,-3.29f*k18);
- StairConstant(steps,0x4c,-1.1f,-1.1f*k18);
+ FloatConstant(board,0xa7,-3.29f,-3.29f*k18);
+ FloatConstant(board,0xc6,-1.1f,-1.1f*k18);
+ FloatConstant(steps,0x2b,-3.31f,-3.31f*k18);
+ FloatConstant(steps,0x47,-3.29f,-3.29f*k18);
+ FloatConstant(steps,0x4c,-1.1f,-1.1f*k18);
  var feet=method("Passenger","SfBuildTable");
- StairConstant(feet,0x53,-3.265f,-3.265f*k18);
- StairConstant(feet,0x80,0,-.64f);
- StairConstant(feet,0xa1,-2.99f,-2.99f*k18);
- StairConstant(feet,0xa9,.27f,.27f*k18);
- StairConstant(feet,0xba,.3f,.3f*k18-.64f);
- StairConstant(feet,0xc2,.2142857f,.2142857f*k18);
- StairConstant(feet,0xe5,-1.1f,-1.1f*k18);
+ FloatConstant(feet,0x53,-3.265f,-3.265f*k18);
+ FloatConstant(feet,0x80,0,-.64f);
+ FloatConstant(feet,0xa1,-2.99f,-2.99f*k18);
+ FloatConstant(feet,0xa9,.27f,.27f*k18);
+ FloatConstant(feet,0xba,.3f,.3f*k18-.64f);
+ FloatConstant(feet,0xc2,.2142857f,.2142857f*k18);
+ FloatConstant(feet,0xe5,-1.1f,-1.1f*k18);
  var want=method("Passenger","SfWant");
- foreach(int edge18 in new[]{0x61,0xce})StairConstant(want,edge18,-4.05f,-4.05f*k18);
+ foreach(int edge18 in new[]{0x61,0xce})FloatConstant(want,edge18,-4.05f,-4.05f*k18);
  var tread=method("PaxGeo","StairsTopAt");
  foreach(var i in tread.Body.Instructions.Where(it=>it.OpCode==OpCodes.Ldc_R4)){
   var v=(float)i.Operand;
@@ -626,6 +932,13 @@ class Install {
  add(avatar17,record17,"LevelAvatar");
  // Supply prompt content before the game's own sizing, positioning and animation.
  var zoomFocus=method("PlayerLook","UpdateFocus");
+ var held=zoomFocus.Body.Instructions.Single(i=>i.Offset==0xaa);
+ if(((MethodReference)held.Operand).Name!="get_FocusHeld" || zoomFocus.Body.Variables[1].VariableType.Name!="String")throw new Exception("focus input");
+ var focusNext=held.Next;
+ zoomFocus.InsertBefore(focusNext,zoomFocus.Create(OpCodes.Ldloc_1));
+ zoomFocus.InsertBefore(focusNext,zoomFocus.Create(OpCodes.Ldarg_0));
+ zoomFocus.InsertBefore(focusNext,zoomFocus.Create(OpCodes.Ldfld,zoomFocus.Body.Method.DeclaringType.Fields.Single(f=>f.Name=="focusActive")));
+ add(zoomFocus,focusNext,"ToggleFocus");
  var zoomReads=zoomFocus.Body.Instructions.Where(i=>i.OpCode==OpCodes.Ldsfld && ((FieldReference)i.Operand).Name=="FocusZoom").ToArray();
  if(zoomReads.Length!=3)throw new Exception("focus zoom");
  var baseFov=zoomFocus.Body.Method.DeclaringType.Fields.Single(f=>f.Name=="fovUnzoomed");
@@ -636,6 +949,19 @@ class Install {
   add(zoomFocus,after,"FocusScale");
  }
  LongBranches(zoomFocus);
+ var setZoom=method("PlayerLook","SetZoom");
+ var minimum=setZoom.Body.Instructions.Single(i=>i.Offset==0x1a);
+ if(minimum.OpCode!=OpCodes.Ldc_R4 || (float)minimum.Operand!=.45f)throw new Exception("zoom minimum");
+ minimum.OpCode=OpCodes.Ldarg_1;minimum.Operand=null;
+ add(setZoom,minimum.Next,"ZoomMinimum");
+ LongBranches(setZoom);
+ var spring=method("PlayerLook","UpdateZoom");
+ foreach(int limitOffset in new[]{0xd4,0xdc})FloatConstant(spring,limitOffset,.405f,.162f);
+ var wheel=method("GameInput","get_WheelSteps");
+ var scroll=wheel.Body.Instructions.Single(i=>i.Offset==0x26);
+ if(((FieldReference)scroll.Operand).Name!="y")throw new Exception("mouse wheel");
+ add(wheel,scroll.Next,"FocusWheel");
+ LongBranches(wheel);
  var setPrompt=method("PromptWidget","SetPrompt");
  foreach(int capOffset in new[]{0x71,0x84}){
   var capRead=setPrompt.Body.Instructions.Single(i=>i.Offset==capOffset);
@@ -714,7 +1040,7 @@ class Install {
  add(place,least,"DeckMinimum");
  var word=widget.Methods.Single(m=>m.Name=="ShowWord").Body.Instructions.Single(i=>i.Offset==0x57);
  if(((MethodReference)word.Operand).FullName!="System.String Mayday.Loc::T(System.String)")throw new Exception("deck label");
- word.Operand=a.ImportReference(mod.GetType("CrewOps").Methods.Single(m=>m.Name=="DeckWord"));
+ word.Operand=Hook(a,mod,"DeckWord");
  foreach(var il in new[]{ask,prompt,place})LongBranches(il);
  // Run the entire tower construction block twice, including night windows,
  // collision, radar and beacon. Leave the primary tower in the original slot.
@@ -743,7 +1069,7 @@ class Install {
  LongBranches(buildings);
  var night=a.GetTypes().Single(t=>t.Name=="<PlaceLights>d__128").Methods.Single(m=>m.Name=="MoveNext").Body.GetILProcessor();
  var centre=night.Body.Instructions.Single(i=>i.Offset==0x20c);
- centre.OpCode=OpCodes.Call;centre.Operand=a.ImportReference(mod.GetType("CrewOps").Methods.Single(m=>m.Name=="TowerBounds"));
+ centre.OpCode=OpCodes.Call;centre.Operand=Hook(a,mod,"TowerBounds");
  night.InsertAfter(centre,night.Create(OpCodes.Stloc_S,night.Body.Variables[4]));
  LongBranches(night);
  // Reset the complaint clock before publishing seatbeltLong and before testing thresholds.
@@ -775,7 +1101,7 @@ class Install {
  var cabinLight=method("CabinLights","Update");
  var cockpitLevel=cabinLight.Body.Instructions.Single(i=>i.Offset==0x365);
  if(((VariableDefinition)cockpitLevel.Operand).Index!=21)throw new Exception("cockpit light");
- var deckLevel=a.ImportReference(mod.GetType("CrewOps").Methods.Single(m=>m.Name=="DeckLightLevel"));
+ var deckLevel=Hook(a,mod,"DeckLightLevel");
  cockpitLevel.OpCode=OpCodes.Call;cockpitLevel.Operand=deckLevel;
  foreach(int lightOffset in new[]{0x597,0x5b8}){
   var field=cabinLight.Body.Instructions.Single(i=>i.Offset==lightOffset);
@@ -825,28 +1151,28 @@ class Install {
  LongBranches(feed);
  a.Write("ops-build.dll");
  var check=ModuleDefinition.ReadModule("ops-build.dll",opts);
+ var topLevel=new[]{
+  "StandRoute","AirportPaving","TakeoffPlanner","MoneyWidget","PassengerDirector",
+  "Loc","CabinLights","CabinLighting","HotWaterMachine","ToiletStation",
+  "PlayerSeating","PlayerLook","PlayerAvatar","ServiceDirector","Item",
+  "DrinkTrolley","PlayerTumble","PaxGeo","DayInfo","Passenger",
+  "PlayerEnvironment","MainMenuScreen","BirdFlocks","WorldNet","PlaneExteriorLights",
+  "FlightStripWidget","FridgeStation","DoorSystem","JuiceBumps","PhotoMode",
+  "GameInput","SettingsRows","CockpitInstruments","ExteriorAnimator","LavSystem","FlightSim",
+  "FlightManualContent","WorldManager","WorldEnvironment","PlaneFlight","WeatherSystem","TornadoSystem","SkillData","SkillTreeInk","TabPanelScreen","OverheadKrokiLayout","FaultToggles","FaultTogglesScreen"
+ };
+ var includingNested=new[]{
+  "DailyStormSource","ControlDeck","DeckWidget","PromptWidget","<PlaceBuildings>d__117","<PlaceLights>d__128"
+ };
+ var targets=check.Types.Where(t=>topLevel.Contains(t.Name))
+  .Concat(check.GetTypes().Where(t=>includingNested.Contains(t.Name)));
  int count=0;
- foreach(var t in check.Types.Where(t=>t.Name=="StandRoute"||t.Name=="AirportPaving"||t.Name=="TakeoffPlanner"||t.Name=="MoneyWidget"||t.Name=="PassengerDirector"||t.Name=="Loc"||t.Name=="CabinLights"||t.Name=="CabinLighting"||t.Name=="HotWaterMachine"||t.Name=="ToiletStation"||t.Name=="PlayerSeating"||t.Name=="PlayerLook"||t.Name=="PlayerAvatar"||t.Name=="ServiceDirector"||t.Name=="Item"||t.Name=="DrinkTrolley"||t.Name=="PlayerTumble"||t.Name=="PaxGeo"||t.Name=="DayInfo"||t.Name=="Passenger"||t.Name=="PlayerEnvironment"||t.Name=="MainMenuScreen"||t.Name=="BirdFlocks"||t.Name=="WorldNet"||t.Name=="PlaneExteriorLights"||t.Name=="FlightStripWidget"||t.Name=="FridgeStation"||t.Name=="DoorSystem"||t.Name=="JuiceBumps"||t.Name=="PhotoMode"||t.Name=="GameInput"||t.Name=="CockpitInstruments"||t.Name=="ExteriorAnimator"||t.Name=="LavSystem"||t.Name=="FlightSim"||t.Name=="FlightManualContent"||t.Name=="WorldManager"||t.Name=="PlaneFlight"))
- foreach(var m in t.Methods.Where(m=>m.HasBody))foreach(var i in m.Body.Instructions){
- if(i.Operand is MethodReference f && f.DeclaringType.Name=="CrewOps" && f.Resolve()!=null)count++;
- if((i.OpCode.OperandType==OperandType.InlineBrTarget || i.OpCode.OperandType==OperandType.ShortInlineBrTarget) && i.Operand==null)throw new Exception(m.Name);}
- foreach(var t in check.GetTypes().Where(t=>t.Name=="ControlDeck"||t.Name=="DeckWidget"||t.Name=="PromptWidget"||t.Name=="<PlaceBuildings>d__117"||t.Name=="<PlaceLights>d__128"))
- foreach(var m in t.Methods.Where(m=>m.HasBody))foreach(var i in m.Body.Instructions){
-  if(i.Operand is MethodReference f && f.DeclaringType.Name=="CrewOps" && f.Resolve()!=null)count++;
-  if((i.OpCode.OperandType==OperandType.InlineBrTarget || i.OpCode.OperandType==OperandType.ShortInlineBrTarget) && i.Operand==null)throw new Exception(m.Name);}
- if(count!=137)throw new Exception("calls "+count);Console.WriteLine("OK");
+ foreach(var t in targets)
+ foreach(var m in t.Methods.Where(m=>m.HasBody))
+ foreach(var i in m.Body.Instructions){
+  if(i.Operand is MethodReference f && (f.DeclaringType.Name=="CrewOps" || f.DeclaringType.Name=="CrewBindings") && f.Resolve()!=null)count++;
+  if((i.OpCode.OperandType==OperandType.InlineBrTarget || i.OpCode.OperandType==OperandType.ShortInlineBrTarget) && i.Operand==null)
+   throw new Exception(m.FullName);
+ }
+ if(count!=163)throw new Exception("calls "+count);Console.WriteLine("OK");
  }}
-
-
-
-
-
-
-
-
-
-
-
-
-
-

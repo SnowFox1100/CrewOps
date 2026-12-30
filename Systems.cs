@@ -1,10 +1,9 @@
 using UnityEngine;
 using Mayday;
 using Mayday.Flight;
-using Mayday.Systems;
 using Mayday.Service;
+using Mayday.Passengers;
 using Mirror;
-using System.Collections.Generic;
 
 public static partial class CrewOps
 {
@@ -45,9 +44,68 @@ public static partial class CrewOps
     public static bool WaterAvailable() { return svc.HasWater; }
     public static bool WasteAvailable() { return svc.CanFlush; }
 
-    public static float Drag(float normal)
+    public static float WheelBrake(float command) => Turnaround.WheelBrake(command);
+    public static float AirframeDrag(FlightSim sim) => svc.Drag(sim.FlapPos, sim.GearPos);
+    public static float RequiredAlpha(float normal, FlightSim sim) => normal * svc.MassRatio / svc.Lift(sim.FlapPos);
+    public static float StallThreshold(float normal, FlightSim sim) => svc.StallSpeed(normal, sim.FlapPos);
+
+    public static float NetAcceleration(float normal) => svc.Acceleration(normal);
+
+    static float nextWeigh;
+    static void WeighAircraft()
     {
-        return svc.Drag(normal);
+        if (Time.unscaledTime < nextWeigh) return;
+        nextWeigh = Time.unscaledTime + .5f;
+
+        int crew = 0;
+        foreach (var player in PlayerNet.All)
+            if (player && !player.IsDead && PlaneLayout.IsInside(player.EyePosition))
+                crew++;
+
+        float payload = 0, equipment = 0;
+        var hold = PlaneLayout.CargoHoldBounds;
+        hold.Expand(.4f); // Same tolerance as GameDirector.UpdateCounters.
+        foreach (var identity in NetworkServer.spawned.Values)
+        {
+            if (!identity) continue;
+            var item = identity.GetComponent<Item>();
+            if (!item || item.InWorld) continue;
+            var position = item.transform.position;
+            if (!PlaneLayout.IsInside(position) &&
+                !(hold.Contains(position) && PlaneLayout.UnderBayDeckBy(position) <= .4f)) continue;
+            var info = item.Info;
+            if (info == null) continue;
+            float kg = Mathf.Max(0, info.mass);
+            if (item is EdibleItem || (info.category == ItemCategory.Galley &&
+                info.id != "cup_sleeve" && info.id != "cup" && info.id != "trash"))
+            {
+                var pack = item as ContainerItem;
+                if (pack && info.containsCount > 0)
+                {
+                    var unit = pack.ContentsInfo;
+                    if (unit != null)
+                        kg = Turnaround.PackKg(kg, unit.mass, info.containsCount, item.Count);
+                }
+                payload += kg;
+            }
+            else if (info.category == ItemCategory.Luggage || item is Mayday.Airport.CargoItem)
+                payload += kg;
+            else
+                equipment += kg;
+        }
+
+        // Trolley bins store counts. Meals in sockets are already network items.
+        var cart = DrinkTrolley.Instance;
+        if (cart && PlaneLayout.IsInside(cart.transform.position))
+        {
+            var stock = cart.Stock;
+            payload += stock.water * ItemCatalog.Get("water_bottle").mass
+                     + stock.soda * ItemCatalog.Get("soda_can").mass
+                     + stock.burger * ItemCatalog.Get("burger").mass;
+            if (stock.beer > 0) payload += stock.beer * ItemCatalog.Get("beer_bottle").mass;
+        }
+        var cabin = PassengerDirector.Instance;
+        svc.Weigh(cabin ? cabin.OnBoard : 0, crew, PlaneTelemetry.TotalFuel, payload, equipment);
     }
 
     public static void Flush()
@@ -90,7 +148,7 @@ public static partial class CrewOps
         }
     }
 
-    static Transform speedRoot;
+    static float PortX(int index) => (index - 1) * .38f;
 
     static void BuildPorts()
     {
@@ -105,7 +163,7 @@ public static partial class CrewOps
         };
         for (int i = 0; i < 3; i++)
         {
-            float x = (i - 1) * .38f;
+            float x = PortX(i);
             var socket = Node(ports, names[i], new Vector3(x, -.035f, -.015f));
             var ring = Box(socket, Vector3.zero, new Vector3(.21f, .013f, .21f), colors[i], PrimitiveType.Cylinder);
             ring.localRotation = Quaternion.Euler(90, 0, 0);
@@ -147,11 +205,13 @@ public static partial class CrewOps
             ResetLocalDeck();
             aircraft = p;
             svc = new Turnaround();
+            nextWeigh = 0;
             oldGear = PlaneTelemetry.GearDownCommand;
             oldFlaps = p.FlapSetting;
             BindNetwork();
         }
 
+        if (NetworkServer.active) WeighAircraft();
         SyncCrew();
         AdjustBoarding();
         if (!ports)
@@ -159,6 +219,7 @@ public static partial class CrewOps
         float dt = Mathf.Min(.25f, Time.deltaTime);
         if (NetworkServer.active)
         {
+            UpdateLampWear(FlightPace.Elapsed(dt));
             ServiceWatch();
             if (!Avionics)
                 armed = false;
@@ -171,7 +232,6 @@ public static partial class CrewOps
 
             hadAir = !p.OnGroundNow;
             var k = HotWaterMachine.Current;
-            svc.UpdateFlaps(dt, p.FlapSetting);
             svc.Step(dt, Parked(), !p.OnGroundNow, k && k.Flowing, oldGear != PlaneTelemetry.GearDownCommand, oldFlaps != p.FlapSetting);
             oldGear = PlaneTelemetry.GearDownCommand;
             oldFlaps = p.FlapSetting;
@@ -183,28 +243,38 @@ public static partial class CrewOps
         var local = PlayerNet.Local;
         if (!local)
             return;
-        var cam = Camera.main;
-        if (!cam)
-            cam = local.GetComponentInChildren<Camera>();
+        var cam = PlayerCamera(local);
         if (!cam)
             return;
         bool accessible = AtControls(local) && !GameInput.Blocked;
         UpdateFlightDeck(cam.transform, accessible);
-        if (!ports)
-            return;
-        if (!UpdateServiceHatch(local, cam.transform)) return;
-        var hit = Aim(ports, cam.transform, -.055f);
+        if (svc.brokenLamps != 0) AimLandingLamp(local, cam.transform);
+        if (ports && UpdateServiceHatch(local, cam.transform))
+            UpdatePorts(local, cam.transform);
+    }
+
+    static void UpdatePorts(PlayerNet local, Transform view)
+    {
+        var hit = Aim(ports, view, -.055f);
         for (int i = 0; i < 3; i++)
         {
-            float value = i == 0 ? svc.water : i == 1 ? svc.waste : svc.hyd;
-            float x = (i - 1) * .38f;
-            bool over = Mathf.Abs(hit.x - x) < .177f && Mathf.Abs(hit.y) < .22f && !MenuUp && !GameInput.Blocked && NearPorts(local);
-            bars[i].localScale = new Vector3(.003f * value, .03f, .001f);
-            bars[i].localPosition = new Vector3(x - .15f + .0015f * value, -.19f, -.0032f);
+            int value = Mathf.Clamp(Mathf.RoundToInt(i == 0 ? svc.water : i == 1 ? svc.waste : svc.hyd), 0, 100);
+            float x = PortX(i);
+            bool over = Mathf.Abs(hit.x - x) < .177f && Mathf.Abs(hit.y) < .22f;
+            // Never render a zero-scale mesh at the empty end of the gauge.
+            var bar = bars[i];
+            if (value > 0)
+            {
+                bar.localScale = new Vector3(.003f * value, .03f, .001f);
+                bar.localPosition = new Vector3(x - .15f + .0015f * value, -.19f, -.0032f);
+            }
+            if (bar.gameObject.activeSelf != (value > 0)) bar.gameObject.SetActive(value > 0);
             labels[i].text = !linked ? Tr("СВЯЗЬ") : (over && !Parked() ? Tr("ТОРМ.") : svc.work == i + 1 ? Tr("СТОП") : Tr(names[i])) + " " + value.ToString("0") + "%";
-            if (over)
-                Hint(ports.Find(names[i]), !Parked() ? Tr("Включите стояночный тормоз") : !HasHose(local) ? Tr("Возьмите шланг топливозаправщика") : svc.work == i + 1 ? Tr("Остановить обслуживание") : i == 0 ? Tr("Заправить воду") : i == 1 ? Tr("Откачать отходы") : Tr("Обслужить гидравлику"));
-            if (over && Parked() && HasHose(local) && GameInput.InteractDown)
+            if (!over) continue;
+            bool parked = Parked();
+            bool hose = parked && HasHose(local);
+            Hint(ports.Find(names[i]), !parked ? Tr("Включите стояночный тормоз") : !hose ? Tr("Возьмите шланг топливозаправщика") : svc.work == i + 1 ? Tr("Остановить обслуживание") : i == 0 ? Tr("Заправить воду") : i == 1 ? Tr("Откачать отходы") : Tr("Обслужить гидравлику"));
+            if (hose && GameInput.InteractDown)
                 Request((byte)(i + 1));
         }
     }

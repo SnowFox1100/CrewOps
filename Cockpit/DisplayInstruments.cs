@@ -28,13 +28,26 @@ public static partial class CrewOps
         {
             systems = Node(pageRoot, "Системы", Vector3.zero);
             Box(systems, new Vector3(0,0,-.0017f), new Vector3(.002f,.197f,.0003f), Color.gray);
-            string[] names = {"РУД 1","РУД 2","ТЕМП 1","ТЕМП 2","ТОПЛ","ГИДР","ВОДА","СТОК"};
+            string[] names = {
+                "РУД 1", "ТОПЛ", "РУД 2",
+                "ОБР 1", "ГИДР", "ОБР 2",
+                "ТЕМП 1", "ВОД", "ТЕМП 2",
+                null, "СТОКИ", null
+            };
             values = new Label[names.Length];
             for (int i=0; i<names.Length; i++)
             {
-                float x = -.16f + .105f*(i%2), y = .084f - .05f*(i/2);
-                Caption(systems,x,y,.098f,.018f,names[i],cyan);
-                values[i] = Caption(systems,x,y-.022f,.098f,.021f,"",Color.white);
+                if (names[i] == null) continue;
+                float x = -.181f + .071f*(i%3), y = .084f - .05f*(i/3);
+                var title = Caption(systems,x,y,.069f,.018f,names[i],cyan);
+                values[i] = Caption(systems,x,y-.022f,.069f,.021f,"",Color.white);
+                foreach (var label in new[]{title, values[i]})
+                {
+                    label.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
+                    label.enableAutoSizing = true;
+                    label.fontSizeMin = .084f;
+                    label.fontSizeMax = label.fontSize;
+                }
             }
             faults = new Label[DisplayLayout.FaultRows];
             for (int i=0; i<faults.Length; i++)
@@ -52,45 +65,50 @@ public static partial class CrewOps
 
         void Gauge(int i, float percent, float caution)
         {
-            bool known = linked || i == 4;
-            float leftOver = i == 7 ? 100-percent : percent;
-            values[i].text = known ? percent.ToString("0")+"%" : "—";
+            bool known = linked || i == 1;
+            float leftOver = i == 10 ? 100-percent : percent;
+            values[i].text = i == 1 ? T.TotalFuel.ToString("0") + (Russian ? " Л" : " L")
+                : known ? percent.ToString("0")+"%" : "—";
             values[i].color = !known ? Color.gray : leftOver<=10 ? Color.red : leftOver<caution ? gold : green;
         }
 
         void ShowSystems()
         {
-            values[0].text = Power(0);
-            values[1].text = Power(1);
             for (int engine=0; engine<2; engine++)
             {
-                var cell = values[2+engine];
+                int column = engine*2;
+                values[column].text = Power(engine);
+                values[3+column].text = T.EngineRPM != null && engine < T.EngineRPM.Length
+                    ? (100*Mathf.Clamp01(T.EngineRPM[engine])).ToString("0")+"%" : "—";
+                var cell = values[6+column];
                 bool known = T.EngineTemp != null && engine < T.EngineTemp.Length;
                 // Native telemetry is normalized. CrewOps displays it on a 0–100 °C scale.
                 float heat = known ? Mathf.Clamp01(T.EngineTemp[engine]) : 0;
                 cell.text = known ? (100*heat).ToString("0")+"°C" : "—";
                 cell.color = heat >= .85f ? Color.red : Color.white;
             }
-            Gauge(4,T.FuelFraction*100,25);
-            Gauge(5,svc.hyd,50);
-            Gauge(6,Mathf.Ceil(svc.water),25);
-            Gauge(7,Mathf.Floor(svc.waste),25);
+            Gauge(1,T.FuelFraction*100,25);
+            Gauge(4,svc.hyd,50);
+            Gauge(7,Mathf.Ceil(svc.water),25);
+            Gauge(10,Mathf.Floor(svc.waste),25);
             PlaneFaults.Want(.5f);
             PlaneFaults.Update(Time.unscaledTime);
-            int count = PlaneFaults.Count, pages = DisplayLayout.FaultPages(count);
+            int lampRows = svc.brokenLamps == 0 ? 0 : 1;
+            int count = PlaneFaults.Count + lampRows, pages = DisplayLayout.FaultPages(count);
             if (pages == 1) pageStart = Time.unscaledTime;
             int page = (int)((Time.unscaledTime-pageStart)/5f)%pages;
             for (int i=0; i<faults.Length; i++)
             {
                 int index = page*faults.Length+i;
-                faults[i].text = index<count ? PlaneFaults.Get(index).label : "";
+                faults[i].text = index < lampRows ? LampFault()
+                    : index<count ? PlaneFaults.Get(index-lampRows).label : "";
             }
             baseLine.text = Tr("ТОПЛИВО ") + T.TotalFuel.ToString("0") + Tr(" Л   ") +
                 (pages>1 ? Tr("ОТКАЗЫ ") + (page+1) + "/" + pages : T.SeatbeltSign ? Tr("РЕМНИ ВКЛ") : Tr("РЕМНИ ВЫКЛ"));
         }
 
         static readonly string[] phases = {"TO","FIN","CLB","APP/DES","CRZ"};
-        static readonly float[] speeds = {FlightTuning.RotateSpeed,FlightTuning.ApproachSpeed,50,55,FlightTuning.CruiseSpeed};
+        static readonly float[] referenceSpeeds = {FlightTuning.RotateSpeed,FlightTuning.ApproachSpeed,50,55};
         static readonly Color tapeInk = new Color(.038f,.052f,.071f);
         static Material redGlass;
         Transform[] bugs;
@@ -113,15 +131,11 @@ public static partial class CrewOps
             }
         }
 
-        void UpdateBand(float knots)
+        void UpdateBand(float knots,float flap,float nativeStall)
         {
             float low = DisplayLayout.TapeBound(knots,0), high = low;
             if (DisplayLayout.LandingTape(T.OnGround,T.Crashed,T.TargetSpeed))
-            {
-                var plane = PlaneFlight.Instance;
-                float flap = plane && plane.HasRender ? plane.Render.Flap02 : T.Flaps;
-                high = DisplayLayout.TapeBound(knots,FlightTuning.StallSpeed(flap)*1.94384449f);
-            }
+                high = DisplayLayout.TapeBound(knots,svc.StallSpeed(nativeStall,flap)*(float)KnotsPerMps);
             float height = high-low;
             if (stallBand.gameObject.activeSelf != (height>0)) stallBand.gameObject.SetActive(height>0);
             if (height<=0) return;
@@ -132,7 +146,6 @@ public static partial class CrewOps
         void BuildTape()
         {
             tape = Node(pageRoot,"Скорость",new Vector3(-.146f,0,0));
-            tape.gameObject.SetActive(false);
             Box(tape,new Vector3(0,0,-.00165f),new Vector3(.07f,.146f,.0003f),tapeInk);
             BuildBand();
             ticks = new Transform[11];
@@ -164,11 +177,16 @@ public static partial class CrewOps
 
         void MoveTape()
         {
-            float knots = Mathf.Max(0,T.Airspeed*1.94384449f);
-            UpdateBand(knots);
+            float knots = Mathf.Max(0,T.Airspeed*(float)KnotsPerMps);
+            var plane = PlaneFlight.Instance;
+            float flap = plane && plane.HasRender ? plane.Render.Flap02 : T.Flaps;
+            float nativeStall = FlightTuning.StallSpeed(flap);
+            UpdateBand(knots,flap,nativeStall);
+            float scale = svc.SpeedMarkScale(flap,nativeStall,FlightTuning.StallSpeed(1));
             for (int i=0;i<bugs.Length;i++)
             {
-                float offset = DisplayLayout.TapeY(knots,speeds[i]*1.94384449f);
+                float speed = i < referenceSpeeds.Length ? referenceSpeeds[i]*scale : FlightTuning.CruiseSpeed;
+                float offset = DisplayLayout.TapeY(knots,speed*(float)KnotsPerMps);
                 bool show = !T.Crashed && Mathf.Abs(offset)<.068f;
                 if (bugs[i].gameObject.activeSelf != show) bugs[i].gameObject.SetActive(show);
                 if (show) bugs[i].localPosition = new Vector3(0,offset,0);

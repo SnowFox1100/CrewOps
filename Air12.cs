@@ -11,21 +11,38 @@ public static partial class CrewOps{
   foreach(var leg in legs)if(leg!=null)foreach(var r in leg)if(r)r.forceRenderingOff=T.GearPosition<.025f;
   if(noseLeg)noseLeg.localPosition=pivot12+Vector3.up*(.44f*Smooth(1-T.GearPosition));
  }
+ // Compose with the original retract hinge, never with last frame's steering.
+ public static void SteerNose(Mayday.Flight.ExteriorAnimator.Hinge hinge,float retract){
+  if(!hinge.t)return;
+  var plane=PlaneFlight.Instance;
+  float angle=plane && plane.HasRender ? 55f*plane.Render.Steer : 0;
+  hinge.t.localRotation=Quaternion.AngleAxis(retract*hinge.sign,hinge.axis)*hinge.rest*
+   Quaternion.AngleAxis(angle,Vector3.up);
+ }
  static void ExtendGear(Transform leg,bool nose){
   if(nose){noseLeg=leg;pivot12=leg.localPosition;}
   var filter=leg.GetComponent<MeshFilter>();
   if(!filter||!filter.sharedMesh||!filter.sharedMesh.isReadable)return;
   var m=UnityEngine.Object.Instantiate(filter.sharedMesh);
   float old=nose?.38f:.50f,r=nose?.50f:.61f,scale=r/old;
-  float axle=nose?-.97f:-1.10f,drop=.64f-(r-old);
+  float axle=nose?-.97f:-1.10f,drop=DeckRules.Lift-(r-old);
   var v=m.vertices;
   for(int i=0;i<v.Length;i++){
    var p=v[i];
    float w=Smooth((-p.y-.06f)/.51f);
    p.y+=w*((p.y-axle)*(scale-1)-drop);
    p.x*=1+w*(scale-1);p.z*=1+w*(scale-1);
-   // Gear_Nose has one combined mesh. Keep strut, fork and bearing geometry intact.
-   // The tyre and rim start at vertex 348, after the fixed bracket.
+   if(nose && v.Length==944){
+    // Combined Gear_Nose mesh: fork tips and axle follow the smaller tyre's hub.
+    if((i>=192 && i<240 && v[i].y<-.9f) || (i>=240 && i<276))
+     p.y-=r-DeckRules.NoseRadius;
+    // The moulded lamp crosses the strut's stretch gradient. Scale it about its own centre.
+    if(i>=308 && i<348){
+     float blend=Smooth((.34f-.06f)/.51f);
+     float centre=-.34f+blend*((-.34f-axle)*(scale-1)-drop);
+     p=Vector3.up*centre+(v[i]+Vector3.up*.34f)*(1+blend*(scale-1));
+    }
+   }
    if(nose && v.Length==944 && i>=348){
     float ratio=DeckRules.NoseRadius/r;
     float hubY=axle-drop;

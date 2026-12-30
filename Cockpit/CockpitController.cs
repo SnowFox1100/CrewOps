@@ -1,8 +1,6 @@
 using UnityEngine;
 using Mayday;
 using Mayday.Flight;
-using Mayday.Systems;
-using Mayday.Service;
 using Mayday.Rendering;
 using static CockpitLayout;
 
@@ -10,7 +8,7 @@ public static partial class CrewOps
 {
     static byte lights = DeckRules.DefaultLights;
 
-    public static bool LandingPower()
+    static bool LandingPower()
     {
         return EnabledLamp(3) && PlaneTelemetry.BatteryOn && !PlaneTelemetry.Crashed;
     }
@@ -67,15 +65,20 @@ public static partial class CrewOps
         MoveManuals();
         MountHorn();
         foreach (var obj in UnityEngine.Object.FindObjectsByType<PlaneExteriorLights>(FindObjectsSortMode.None))
+        {
             outside = obj;
-        MountMasterSwitches();
+            if (obj.landingLeft) obj.landingLeft.enabled = false;
+            if (obj.landingRight) obj.landingRight.enabled = false;
+        }
+        var master = MountMasterSwitches();
         MountKeys();
         var front = Node(housing, "Автопилот", Vector3.zero);
         front.position = visor.TransformPoint(new Vector3(Glare.ApX, Glare.ApY, Glare.ApZ));
         front.rotation = visor.rotation;
         autopilotInfo = Mark(front, "АП", .142f, .025f);
         autopilotInfo.transform.localPosition = new Vector3(Glare.ApLabelX, Glare.ApLabelY, (Glare.Face - Glare.ApZ)*PanelScale - LabelGap);
-        foreach (var ctrl in UnityEngine.Object.FindObjectsByType<CockpitControl>(FindObjectsSortMode.None))
+        var controls = UnityEngine.Object.FindObjectsByType<CockpitControl>(FindObjectsSortMode.None);
+        foreach (var ctrl in controls)
         {
             if (ctrl.name == "ApButton")
             {
@@ -83,8 +86,7 @@ public static partial class CrewOps
                 ctrl.transform.position = front.TransformPoint(new Vector3(0, Glare.ApHitY, -.008f));
                 ctrl.transform.rotation = Quaternion.Euler(0, 180, 0);
                 ctrl.range = 3.2f;
-                foreach (var r in ctrl.GetComponentsInChildren<Renderer>(true))
-                    r.forceRenderingOff = true;
+                HideModel(ctrl);
                 var aim = ctrl.GetComponent<BoxCollider>();
                 if (aim)
                 {
@@ -100,9 +102,9 @@ public static partial class CrewOps
             }
         }
 
-        MountSwitches(front);
+        MountSwitches(front, master, controls);
         // Change only the original reverse button after copying the round PA button.
-        foreach (var ctrl in UnityEngine.Object.FindObjectsByType<CockpitControl>(FindObjectsSortMode.None))
+        foreach (var ctrl in controls)
             if (ctrl.name == "R_Button")
                 RectangleReverse(ctrl.transform);
         if (panel.buttons != null)
@@ -154,24 +156,17 @@ public static partial class CrewOps
             bool deckOn = EnabledLamp(5);
             deckSwitch.Show(deckOn);
             if (accessible && !MenuUp && Mathf.Abs(hit.x-Roof.DeckLightX)<.046f && Mathf.Abs(hit.y-Roof.SwitchY)<.039f)
-            {
-                Hint(deckSwitch.root,Tr(deckOn ? "Выключить свет в кабине" : "Включить свет в кабине"));
-                if (GameInput.InteractDown) Request(38);
-            }
+                HintAction(deckSwitch.root,Tr(deckOn ? "Выключить свет в кабине" : "Включить свет в кабине"), 38);
         }
-        for (int i = 0; i < 5; i++)
+        for (int i = 0; i < lampSlots.Length; i++)
         {
             bool on = EnabledLamp(i);
             var sw = lightSwitches[i];
             if (sw == null)
                 continue;
             sw.Show(on);
-            if (accessible && !MenuUp && Mathf.Abs(hit.x - LightX(i)) < Roof.LampHalfWidth && Mathf.Abs(hit.y - Roof.LampHitY) < Roof.LampHalfHeight)
-            {
-                Hint(sw.root, Tr(lampTips[i]) + (on ? Tr(" • выключить") : Tr(" • включить")));
-                if (GameInput.InteractDown)
-                    Request((byte)(20 + i));
-            }
+            if (accessible && !MenuUp && Mathf.Abs(hit.x - lampSlots[i]) < Roof.LampHalfWidth && Mathf.Abs(hit.y - Roof.LampHitY) < Roof.LampHalfHeight)
+                HintAction(sw.root, Tr(lampTips[i]) + (on ? Tr(" • выключить") : Tr(" • включить")), (byte)(20 + i));
         }
 
         UpdateKeys(view, accessible);

@@ -1,13 +1,18 @@
 using UnityEngine;
 using Mayday;
 using Mayday.Flight;
-using Mayday.Rendering;
 using UnityEngine.InputSystem;
 using Mayday.UI;
 using System.Collections.Generic;
 
 public static partial class CrewOps
 {
+
+    static Camera PlayerCamera(PlayerNet local)
+    {
+        var camera = Camera.main;
+        return camera ? camera : local.GetComponentInChildren<Camera>();
+    }
 
     static Vector3 Aim(Transform root, Transform view, float depth)
     {
@@ -29,12 +34,19 @@ public static partial class CrewOps
         return show && (gaugeReading == null || words != gaugeReading);
     }
 
-    // Double apparent magnification, accounting for perspective at the current FOV.
-    public static float FocusScale(float scale, float fov)
+    static FocusZoom focusZoom;
+    public static bool ToggleFocus(bool held, string block, bool active)
     {
-        float half = Mathf.Clamp(fov,20,130)*.00872664626f;
-        return Mathf.Atan(.5f*Mathf.Tan(half*scale))/half;
+        var mouse = Mouse.current;
+        float scroll = mouse == null ? 0 : mouse.scroll.ReadValue().y;
+        return focusZoom.Update(held, block != null || freecam, active, scroll);
     }
+
+    public static float FocusScale(float scale, float fov) => focusZoom.Scale(scale, fov);
+    public static float ZoomMinimum(string key) => key == "focus" ? .18f : .45f;
+    public static float FocusWheel(float scroll) =>
+        !freecam && Mayday.Players.PlayerLook.FocusLocal ? 0 : scroll;
+
     static bool hideKeys;
 
     public static void PilotPrompt(InputGlyph primary, InputGlyph alt, ref string words, ref string other, ref bool hold)
@@ -50,15 +62,13 @@ public static partial class CrewOps
 
     static readonly ControlChip[] pilotExtras = {
         ControlChip.Tap("LMB/RMB", GlyphId.Mouse, "ops.Приборы"),
-        ControlChip.Tap("Key:LeftBracket/Key:RightBracket", GlyphId.Plane, "ops.Закрылки − / +"),
-        ControlChip.Tap("Key:Semicolon/Key:Quote", GlyphId.Brake, "ops.Щитки − / +"),
-        ControlChip.Tap("Key:Minus/Key:Equals", GlyphId.VSpeed, "ops.Триммер − / +"),
-        ControlChip.Tap("Key:Backslash", GlyphId.Refresh, "ops.Сброс триммера"),
-        ControlChip.Tap("Key:F5", GlyphId.Autopilot, "ops.Автощитки"),
-        ControlChip.Tap("Key:F6", GlyphId.Bulb, "ops.Посадочные фары"),
-        ControlChip.Tap("Key:F7", GlyphId.Seat, "ops.Ремни"),
-        ControlChip.Tap("Key:F8", GlyphId.Megaphone, "ops.Связь с салоном"),
-        ControlChip.Tap("Key:F9", GlyphId.Camera, "ops.Свободная камера")
+        ControlChip.Tap("OpsFlapsLess/OpsFlapsMore", GlyphId.Plane, "ops.Закрылки − / +"),
+        ControlChip.Tap("OpsSpoilersLess/OpsSpoilersMore", GlyphId.Brake, "ops.Щитки − / +"),
+        ControlChip.Tap("OpsAutoSpoilers", GlyphId.Autopilot, "ops.Автощитки"),
+        ControlChip.Tap("OpsLanding", GlyphId.Bulb, "ops.Посадочные фары"),
+        ControlChip.Tap("OpsBelts", GlyphId.Seat, "ops.Ремни"),
+        ControlChip.Tap("OpsCabin", GlyphId.Megaphone, "ops.Связь с салоном"),
+        ControlChip.Tap("OpsCamera", GlyphId.Camera, "ops.Свободная камера")
     };
 
     public static string DeckWord(string key)
@@ -78,13 +88,13 @@ public static partial class CrewOps
             shownSpeed = flySpeed;
             speedLabel = "ops." + Tr("Скорость  ") + flySpeed.ToString("0.##") + Tr(" м/с");
         }
-        chips.Add(ControlChip.Tap("MoveWS", GlyphId.Arrow, "ops.Вперёд / назад"));
-        chips.Add(ControlChip.Tap("MoveAD", GlyphId.Steering, "ops.Влево / вправо"));
-        chips.Add(ControlChip.Tap("Key:Q/Key:E", GlyphId.VSpeed, "ops.Вниз / вверх"));
+        chips.Add(ControlChip.Tap("OpsFlyForward/OpsFlyBack", GlyphId.Arrow, "ops.Вперёд / назад"));
+        chips.Add(ControlChip.Tap("OpsFlyLeft/OpsFlyRight", GlyphId.Steering, "ops.Влево / вправо"));
+        chips.Add(ControlChip.Tap("OpsFlyDown/OpsFlyUp", GlyphId.VSpeed, "ops.Вниз / вверх"));
         chips.Add(ControlChip.Tap("Mouse", GlyphId.Eye, "ops.Поворот камеры"));
         chips.Add(ControlChip.Tap("Wheel", GlyphId.Speed, speedLabel));
-        if (InPilotSeat()) chips.Add(ControlChip.Tap("Key:F11", GlyphId.Plane, "ops.Закрепить и пилотировать"));
-        chips.Add(ControlChip.Tap("Key:F9", GlyphId.Camera, "ops.Выйти из камеры"));
+        if (InPilotSeat()) chips.Add(ControlChip.Tap("OpsLock", GlyphId.Plane, "ops.Закрепить и пилотировать"));
+        chips.Add(ControlChip.Tap("OpsCamera", GlyphId.Camera, "ops.Выйти из камеры"));
         return true;
     }
 
@@ -99,9 +109,7 @@ public static partial class CrewOps
         for (int i = chips.Count - 1; i >= 0; i--)
         {
             var chip = chips[i];
-            if (chip.action == "ExitSeat")
-                chip.action = "Key:" + PilotKeyFor("ExitSeat");
-            else if (chip.action == "MoveAD") chip.wordKey = "ops.Крен";
+            if (chip.action == "MoveAD") chip.wordKey = "ops.Крен";
             else if (chip.action == "Interact") chip.action = "LMB/RMB";
             else if (chip.action == "RudderLeft" || chip.action == "RudderRight")
             {
@@ -112,12 +120,12 @@ public static partial class CrewOps
         }
         int turn = chips.FindIndex(c => c.action == "MoveAD");
         chips.Insert(turn < 0 ? System.Math.Min(2, chips.Count) : turn + 1,
-            ControlChip.Tap("Key:Q/Key:E", GlyphId.Steering, "ops.Руль"));
+            ControlChip.Tap("RudderLeft/RudderRight", GlyphId.Steering, "ops.Руль"));
         if (!hideKeys)
             foreach (var chip in pilotExtras)
-                if (!cameraLocked || chip.action != "Key:F9") chips.Add(chip);
-        if (cameraLocked) chips.Add(ControlChip.Tap("Key:F11", GlyphId.Camera, "ops.Двигать камеру"));
-        chips.Add(ControlChip.Tap("Key:F10", GlyphId.Book, hideKeys ? "ops.Показать клавиши" : "ops.Скрыть доп. клавиши"));
+                if (!cameraLocked || chip.action != "OpsCamera") chips.Add(chip);
+        if (cameraLocked) chips.Add(ControlChip.Tap("OpsLock", GlyphId.Camera, "ops.Двигать камеру"));
+        chips.Add(ControlChip.Tap("OpsHints", GlyphId.Book, hideKeys ? "ops.Показать клавиши" : "ops.Скрыть доп. клавиши"));
     }
 
     public static float DeckMinimum(float normal, float height)
@@ -141,22 +149,6 @@ public static partial class CrewOps
     {
         var local = PlayerNet.Local;
         return local && local.CurrentSeat is PilotSeat;
-    }
-
-    // Resolve bindings at the point of use. Never modify saved preferences.
-    public static Key PilotKeyFor(string action)
-    {
-        var key = GameInput.KeyFor(action);
-        if (!InPilotSeat()) return key;
-        if (action == "RudderLeft") return Key.Q;
-        if (action == "RudderRight") return Key.E;
-        if (action == "Interact") return Key.None;
-        if (key == Key.Q || key == Key.E)
-        {
-            if (action == "ExitSeat") return Key.X;
-            if (action == "Drop") return Key.None;
-        }
-        return key;
     }
 
     public static string PilotLabel(string label, string action)
@@ -189,6 +181,13 @@ public static partial class CrewOps
         hintText = label;
     }
 
+    static void HintAction(Transform item, string label, byte command)
+    {
+        Hint(item, label);
+        if (GameInput.InteractDown)
+            Request(command);
+    }
+
     static void AimDone()
     {
         if (marked == focus)
@@ -198,12 +197,22 @@ public static partial class CrewOps
         if (marked && marked != gaugePanel)
         {
             parts.Clear();
-            foreach (var r in marked.GetComponentsInChildren<MeshRenderer>())
-                if (r.enabled && r.GetComponent<TMPro.TextMeshPro>() == null)
-                    parts.Add(r);
+            bool observer = marked.GetComponent<Mayday.Characters.HumanoidRig>();
+            if (observer)
+                parts.Add(marked);
+            else
+                foreach (var r in marked.GetComponentsInChildren<MeshRenderer>())
+                    if (r.enabled && r.GetComponent<TMPro.TextMeshPro>() == null)
+                        parts.Add(r);
             if (parts.Count > 0)
-                Highlights.SetParts(highlightOwner, parts, HighlightKind.Normal);
+                Highlights.SetParts(highlightOwner, parts, observer ? HighlightKind.Task : HighlightKind.Normal);
         }
+    }
+
+    static bool Pressed(Keyboard keyboard, string action, bool held = false)
+    {
+        var key = GameInput.KeyFor(action);
+        return key != Key.None && (held ? keyboard[key].isPressed : keyboard[key].wasPressedThisFrame);
     }
 
     static void Shortcuts()
@@ -211,29 +220,23 @@ public static partial class CrewOps
         var k = Keyboard.current;
         if (!AtControls(PlayerNet.Local) || MenuUp || GameInput.Blocked || k == null || Time.timeScale <= 0)
             return;
-        if (k.f10Key.wasPressedThisFrame)
+        if (Pressed(k, "OpsHints"))
             hideKeys = !hideKeys;
-        if (k.leftBracketKey.wasPressedThisFrame)
+        if (Pressed(k, "OpsFlapsLess"))
             Request(11);
-        if (k.rightBracketKey.wasPressedThisFrame)
+        if (Pressed(k, "OpsFlapsMore"))
             Request(4);
-        if (k.semicolonKey.wasPressedThisFrame)
+        if (Pressed(k, "OpsSpoilersLess"))
             Request(12);
-        if (k.quoteKey.wasPressedThisFrame)
+        if (Pressed(k, "OpsSpoilersMore"))
             Request(5);
-        if (k.minusKey.wasPressedThisFrame)
-            Request(26);
-        if (k.equalsKey.wasPressedThisFrame)
-            Request(28);
-        if (k.backslashKey.wasPressedThisFrame)
-            Request(27);
-        if (k.f5Key.wasPressedThisFrame && linked)
+        if (Pressed(k, "OpsAutoSpoilers") && linked)
             Request(25);
-        if (k.f6Key.wasPressedThisFrame)
+        if (Pressed(k, "OpsLanding"))
             Request(23);
-        if (k.f7Key.wasPressedThisFrame)
+        if (Pressed(k, "OpsBelts"))
             Request(13);
-        if (k.f8Key.wasPressedThisFrame)
+        if (Pressed(k, "OpsCabin"))
             Request(6);
     }
 }
