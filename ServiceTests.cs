@@ -6,12 +6,30 @@ class ServiceTests {
   public override double NextDouble(){return ++rolls==2 || rolls==3 ? 0 : .9;}
  }
  static void Main(){
+  FlightPace.Faults=.5f;
+  FlightPace.Requests=2;
+  FlightPace.Events=1.25f;
+  foreach(float duration in new[]{.75f,1,1.25f,1.5f,1.75f,2}){
+   FlightPace.Duration=duration;
+   for(int tier=1;tier<=3;tier++){
+    FlightPace.Book(tier,tier);
+    float d=duration*(tier==1?1:tier==2?1.5f:2.5f);
+    Expect(FlightPace.Distance==d && FlightPace.Segment(tier)==d);
+    Expect(FlightPace.FaultInterval==2*d && FlightPace.RequestInterval==d/2);
+    Expect(FlightPace.EventInterval==d/1.25f && FlightPace.EventRate==1.25f/d);
+    Expect(FlightPace.Elapsed(100*d)==100);
+   }
+  }
+  FlightPace.Duration=FlightPace.Faults=FlightPace.Requests=FlightPace.Events=1;
+  FlightPace.Book(1,3);
   var cruise=new Turnaround();
   cruise.Step(100*FlightPace.Distance,false,true,false,false,false);
   Expect(Math.Abs(cruise.water-58.8f)<.001f && Math.Abs(cruise.waste-40.6f)<.001f);
   cruise.Step(10,false,false,true,false,false);
   Expect(Math.Abs(cruise.water-57.4f)<.001f);
   Console.WriteLine("Flight pace x"+FlightPace.Distance+" and unscaled service actions OK");
+  FlightPace.Path="";
+  FlightPace.Distance=1;
   var lamps=new Turnaround();
   var rolls=new LampRolls();
   lamps.RunLamps(1,false,rolls);

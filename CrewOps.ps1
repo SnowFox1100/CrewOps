@@ -66,7 +66,7 @@ public static class CrewOpsRecovery {
     }
     $source = (Resolve-Path -LiteralPath $Original).ProviderPath
     $expected = $cleanHash
-    if ((Get-DllHash $source) -ne $expected) { throw 'SHA-256 оригинала не совпадает с версией игры для CrewOps 0.28.' }
+    if ((Get-DllHash $source) -ne $expected) { throw 'SHA-256 оригинала не совпадает с версией игры для CrewOps.' }
 } else {
     if (!(Test-Path -LiteralPath $checksum -PathType Leaf)) { throw 'Нет копии для этой версии CrewOps.dll. Установите мод из архива.' }
     $source = $backup

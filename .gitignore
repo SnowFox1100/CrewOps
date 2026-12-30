@@ -1,5 +1,8 @@
 # Локальная сборка, откат и игровые библиотеки
 /build/
+/Manual/
+/CrewMusic.pcm
+CrewOps-*.delta
 /Backup-*/
 /Crew16/
 /MaydayAirways_Data/
@@ -11,6 +14,8 @@
 # Пакеты для GitHub Releases и выгрузки редактора
 /CrewOps*.zip
 /CrewOps*.rar
+/CrewOps*.rar.sha256
+/CrewOps*.zip.sha256
 /CrewOps-layout.xlsx
 /CrewOps-Studio.html
 /Releases/**/*.rar

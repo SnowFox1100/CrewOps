@@ -58,6 +58,10 @@ public static partial class CrewOps
         {
             case "faults.f.crewops_lamp_left": return Russian ? "Левая посадочная фара" : "Left landing light";
             case "faults.f.crewops_lamp_right": return Russian ? "Правая посадочная фара" : "Right landing light";
+            case "ops.duration": return Russian ? "Длительность рейса" : "Flight duration";
+            case "ops.faults": return Russian ? "Частота поломок" : "Fault frequency";
+            case "ops.requests": return Russian ? "Запросы пассажиров" : "Passenger requests";
+            case "ops.events": return Russian ? "События в полёте" : "In-flight events";
             case "ledger.crew.weather": return Russian ? "Прогноз погоды" : "Weather forecast";
             case "ledger.crew.taxi": return Russian ? "РУЛЁЖ выключены на РД" : "Taxi lights off on taxiway";
             case "ledger.crew.offtakeoff": return Russian ? "Взлёт вне ВПП" : "Takeoff outside runway";

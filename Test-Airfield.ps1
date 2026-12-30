@@ -2,12 +2,11 @@
 param([string]$Game=(Split-Path $PSScriptRoot))
 $ErrorActionPreference='Stop'
 $d=Join-Path $Game 'MaydayAirways_Data\Managed'
-foreach($file in 'UnityEngine.CoreModule','UnityEngine','Assembly-CSharp','CrewOps'){
+foreach($file in 'UnityEngine.CoreModule','UnityEngine','Mirror','UnityEngine.UI','UnityEngine.UIModule','Unity.TextMeshPro','UnityEngine.PhysicsModule','Unity.InputSystem','UnityEngine.IMGUIModule','UnityEngine.TextRenderingModule','Assembly-CSharp','CrewOps'){
     [void][Reflection.Assembly]::LoadFrom("$d\$file.dll")
 }
 $flags=[Reflection.BindingFlags]'Public,NonPublic,Instance,Static'
 $assembly=[Mayday.World.AirportDef].Assembly
-$factor=[FlightPace]::Distance
 $legDistance=[Mayday.World.RouteGenerator].GetMethod('LegDistance',$flags)
 $target=[Mayday.Airport.AirportEconomy].GetMethod('TargetDistance',$flags)
 $fuel=[Mayday.Airport.AirportEconomy].GetMethod('FuelNeeded',$flags)
@@ -16,7 +15,7 @@ foreach($leg in 1,5,10,16,30){
     foreach($variation in .92,1,1.08){
         $stock=[Math]::Clamp($nominal*$variation,15000.,40000.)
         $distance=$legDistance.Invoke($null,@([int]$leg,[single]$variation))
-        if([Math]::Abs($distance-$factor*$stock) -gt .02){throw "Route distance at leg $leg"}
+        if([Math]::Abs($distance-$stock) -gt .02){throw "Route distance at leg $leg"}
         if($variation -ne 1){continue}
         $planned=$target.Invoke($null,@([int]$leg))
         if([Math]::Abs($planned-$distance) -gt .02){throw "Route planner at leg $leg"}
@@ -25,8 +24,41 @@ foreach($leg in 1,5,10,16,30){
         }
     }
 }
-"Flight pace x$factor verified for 15 routes and 5 fuel estimates."
-foreach($name in 'World.AirportPaving BuildPavement AddColliders BuildFixtures GroundLights AddTaxiLight','World.WorldManager GroundHeight','World.AirportBuilder+<PlaceLights>d__128 MoveNext','Flight.PlaneFlight SaPre ServerStep ClientPilotInput','Flight.FlightSim Step','GameInput get_WheelSteps','Players.PlayerLook UpdateFocus UpdateZoom SetZoom','Flight.StandRoute Step','Flight.TakeoffPlanner SetBase'){
+function Measure-Leg($route,$i){
+    $a=$route.Airport($i-1)
+    $b=$route.Airport($i)
+    [Math]::Sqrt([Math]::Pow($b.absX-$a.absX,2)+[Math]::Pow($b.absZ-$a.absZ,2))
+}
+$base=[Mayday.World.RouteGenerator]::new(222)
+$lengths=1..3 | ForEach-Object {Measure-Leg $base $_}
+foreach($duration in .75,1,1.25,1.5,1.75,2){
+    [CrewOps]::RestoreRoute('')
+    [FlightPace]::Duration=$duration
+    $route=[Mayday.World.RouteGenerator]::new(222)
+    for($i=1;$i -le 3;$i++){
+        $null=$route.Airport($i)
+        $expected=$lengths[$i-1]*$duration*@(1,1.5,2.5)[$i-1]
+        $quote=[CrewOps]::OfferDistance($lengths[$i-1],$i,$i,$false)
+        [FlightPace]::Book($i,$i)
+        [CrewOps]::RefreshRoute([ref]$route)
+        if([Math]::Abs((Measure-Leg $route $i)-$expected) -gt .02 -or [Math]::Abs($quote-$expected) -gt .02){throw "Ticket $i x$duration"}
+        if([CrewOps]::OfferFuel($quote,$i) -ne $fuel.Invoke($null,@([single]$lengths[$i-1]))){throw "Fuel ticket $i"}
+    }
+    if([Math]::Abs((Measure-Leg $route 1)-$lengths[0]*$duration) -gt .02){throw 'First leg moved'}
+}
+$writer=[Mirror.NetworkWriter]::new()
+[FlightPace]::Requests=.5
+[FlightPace]::Faults=1.5
+[FlightPace]::Events=1.75
+[CrewOps]::WriteFlightOptions($writer)
+[CrewOps]::RestoreRoute('')
+[FlightPace]::Duration=[FlightPace]::Requests=[FlightPace]::Faults=[FlightPace]::Events=1
+[CrewOps]::ReadFlightOptions([Mirror.NetworkReader]::new($writer.ToArraySegment()))
+if([FlightPace]::Duration -ne 2 -or [FlightPace]::Requests -ne .5 -or [FlightPace]::Faults -ne 1.5 -or [FlightPace]::Events -ne 1.75 -or [FlightPace]::Distance -ne 5 -or [FlightPace]::Segment(2) -ne 3){throw 'Flight settings sync'}
+[CrewOps]::RestoreRoute('')
+[FlightPace]::Duration=[FlightPace]::Requests=[FlightPace]::Faults=[FlightPace]::Events=1
+"Flight pace verified for 18 tickets, actual routes, fuel and Mirror settings."
+foreach($name in 'UI.VoyageCard TicketLine','UI.RunLaunchScreen Build BuildHowPage Launch','Airport.GameDirector Add ServerChooseDestination AutoAssignDestination SaveTickets RestoreTickets','World.RouteGenerator EnsureChain','World.WorldManager Reconcile','Systems.FailureDirector DifficultyLegTargets','World.AirportPaving BuildPavement AddColliders BuildFixtures GroundLights AddTaxiLight','World.WorldManager GroundHeight','World.AirportBuilder+<PlaceLights>d__128 MoveNext','Flight.PlaneFlight SaPre ServerStep ClientPilotInput','Flight.FlightSim Step','GameInput get_WheelSteps','Players.PlayerLook UpdateFocus UpdateZoom SetZoom','Flight.StandRoute Step','Flight.TakeoffPlanner SetBase'){
     $parts=$name.Split(' ')
     $type=$assembly.GetType("Mayday."+$parts[0],$true)
     foreach($method in $parts[1..($parts.Length-1)]){

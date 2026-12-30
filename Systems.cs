@@ -219,7 +219,7 @@ public static partial class CrewOps
         float dt = Mathf.Min(.25f, Time.deltaTime);
         if (NetworkServer.active)
         {
-            UpdateLampWear(FlightPace.Elapsed(dt));
+            UpdateLampWear(dt*FlightPace.FaultRate);
             ServiceWatch();
             if (!Avionics)
                 armed = false;

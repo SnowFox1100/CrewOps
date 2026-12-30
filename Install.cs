@@ -349,72 +349,170 @@ class Install {
  }
  // The source DLL is hash-checked by Build.Common.ps1. Offsets refer to its original IL.
  static void FlightPacing(ModuleDefinition game,ModuleDefinition mod){
-  float distance=(float)mod.GetType("FlightPace").Fields.Single(f=>f.Name=="Distance").Constant;
-  if(!(distance>0) || float.IsInfinity(distance))throw new Exception("Invalid flight distance multiplier");
-  float rate=1f/distance;
+  var pace=mod.GetType("FlightPace");
   Func<string,string,ILProcessor> body=(type,name)=>game.Types.Single(t=>t.Name==type)
    .Methods.Single(m=>m.Name==name).Body.GetILProcessor();
   // Scale values on the stack, never absolute timestamps or the engine's frame delta.
-  Action<string,string,float,int[]> scale=(type,name,k,offsets)=>{
+  Action<string,string,string,int[]> scale=(type,name,k,offsets)=>{
    var il=body(type,name);
    bool wide=il.Body.Method.ReturnType.MetadataType==MetadataType.Double;
    foreach(int offset in offsets){
     var at=il.Body.Instructions.Single(i=>i.Offset==offset);
     var next=at.Next;
-    il.InsertBefore(next,wide?il.Create(OpCodes.Ldc_R8,(double)k):il.Create(OpCodes.Ldc_R4,k));
+    il.InsertBefore(next,il.Create(OpCodes.Call,game.ImportReference(pace.Methods.Single(m=>m.Name=="get_"+k))));
+    if(wide)il.InsertBefore(next,il.Create(OpCodes.Conv_R8));
     il.InsertBefore(next,il.Create(OpCodes.Mul));
    }
    LongBranches(il);
   };
 
-  // Multiply AFTER the vanilla distance caps and route variation.
-  scale("RouteGenerator","LegDistance",distance,new[]{0x54});
-  scale("AirportEconomy","TargetDistance",distance,new[]{0x1c});
+  var panel=body("RunLaunchScreen","Build");
+  FloatConstant(panel,0x17,780,872);
+  FloatConstant(panel,0x5e,740,832);
+  FloatConstant(panel,0x187,516,608);
+  var how=body("RunLaunchScreen","BuildHowPage");
+  var end=how.Body.Instructions.Last();
+  how.InsertBefore(end,how.Create(OpCodes.Ldarg_0));
+  how.InsertBefore(end,how.Create(OpCodes.Ldfld,how.Body.Method.DeclaringType.Fields.Single(f=>f.Name=="howPage")));
+  how.InsertBefore(end,how.Create(OpCodes.Call,Hook(game,mod,"BuildFlightOptions")));
+  var launch=body("RunLaunchScreen","Launch");
+  launch.InsertBefore(launch.Body.Instructions.First(),launch.Create(OpCodes.Call,Hook(game,mod,"StartFlightOptions")));
+
+  var chain=body("RouteGenerator","EnsureChain");
+  var length=chain.Body.Instructions.Single(i=>i.Offset==0x94);
+  chain.InsertBefore(length,chain.Create(OpCodes.Ldloc_0));
+  chain.InsertBefore(length,chain.Create(OpCodes.Call,game.ImportReference(pace.Methods.Single(m=>m.Name=="RouteLength"))));
+  LongBranches(chain);
+
+  var card=body("VoyageCard","TicketLine");
+  var append=card.Body.Instructions.Single(i=>i.Offset==0x5c);
+  var ticketTier=card.Body.Instructions.Single(i=>i.Offset==0x4b).Operand as FieldReference;
+  card.InsertBefore(append,card.Create(OpCodes.Ldarg_0));
+  card.InsertBefore(append,card.Create(OpCodes.Ldfld,ticketTier.DeclaringType.Resolve().Fields.Single(f=>f.Name=="tier")));
+  card.InsertBefore(append,card.Create(OpCodes.Call,Hook(game,mod,"TicketDistance")));
+  LongBranches(card);
+
+  var offer=body("GameDirector","Add");
+  var tier=offer.Body.Method.Parameters.Single(p=>p.Name=="tier");
+  foreach(var i in offer.Body.Instructions.Where(i=>i.OpCode==OpCodes.Ldarg_S &&
+    ((ParameterDefinition)i.Operand).Name=="dist").ToArray()){
+   var next=i.Next;
+   offer.InsertBefore(next,offer.Create(OpCodes.Ldarg_S,tier));
+   offer.InsertBefore(next,offer.Create(OpCodes.Ldarg_1));
+   offer.InsertBefore(next,offer.Create(OpCodes.Ldarg_S,offer.Body.Method.Parameters.Last()));
+   offer.InsertBefore(next,offer.Create(OpCodes.Call,Hook(game,mod,"OfferDistance")));
+   if(next.Offset==0xc6){
+    offer.InsertBefore(next,offer.Create(OpCodes.Ldarg_S,tier));
+    next.Operand=Hook(game,mod,"OfferFuel");
+   }
+  }
+  LongBranches(offer);
+  foreach(var name in new[]{"ServerChooseDestination","AutoAssignDestination"}){
+   var choose=body("GameDirector",name);
+   var picked=choose.Body.Instructions.Single(i=>i.Offset==(name=="ServerChooseDestination"?0x4c:0x82));
+   if(choose.Body.Variables[1].VariableType.Name!="DestOption")throw new Exception(name);
+   choose.InsertBefore(picked,choose.Create(OpCodes.Ldloc_1));
+   choose.InsertBefore(picked,choose.Create(OpCodes.Call,Hook(game,mod,"BookRoute")));
+   LongBranches(choose);
+  }
+
+  var world=body("WorldManager","Reconcile");
+  var route=world.Body.Method.DeclaringType.Fields.Single(f=>f.Name=="route");
+  var reconcile=world.Body.Instructions.Single(i=>i.Offset==0x4c);
+  world.InsertBefore(reconcile,world.Create(OpCodes.Ldarg_0));
+  world.InsertBefore(reconcile,world.Create(OpCodes.Ldflda,route));
+  world.InsertBefore(reconcile,world.Create(OpCodes.Call,Hook(game,mod,"RefreshRoute")));
+  var keep=world.Body.Instructions.Single(i=>i.Offset==0xdc);
+  world.InsertBefore(keep,world.Create(OpCodes.Ldloc_S,world.Body.Variables[7]));
+  world.InsertBefore(keep,world.Create(OpCodes.Ldarg_0));
+  world.InsertBefore(keep,world.Create(OpCodes.Ldfld,route));
+  world.InsertBefore(keep,world.Create(OpCodes.Call,Hook(game,mod,"KeepAirport")));
+  var contains=world.Body.Instructions.Single(i=>i.Offset==0x2c4);
+  foreach(var i in new[]{contains.Previous.Previous,contains.Previous}){i.OpCode=OpCodes.Nop;i.Operand=null;}
+  contains.OpCode=OpCodes.Call;
+  contains.Operand=Hook(game,mod,"KeepIsland");
+  LongBranches(world);
+
+  var save=body("GameDirector","SaveTickets");
+  var data=save.Body.Method.DeclaringType.NestedTypes.Single(t=>t.Name=="DirectorSave");
+  var history=new FieldDefinition("crewOpsRoute",FieldAttributes.Public,game.TypeSystem.String);
+  data.Fields.Add(history);
+  var first=save.Body.Instructions.First();
+  save.InsertBefore(first,save.Create(OpCodes.Ldarg_1));
+  save.InsertBefore(first,save.Create(OpCodes.Ldsfld,game.ImportReference(pace.Fields.Single(f=>f.Name=="Path"))));
+  save.InsertBefore(first,save.Create(OpCodes.Stfld,history));
+  var restore=body("GameDirector","RestoreTickets");
+  var read=restore.Body.Instructions.Single(i=>i.Offset==0x2c);
+  restore.InsertBefore(read,restore.Create(OpCodes.Ldarg_1));
+  restore.InsertBefore(read,restore.Create(OpCodes.Ldfld,history));
+  restore.InsertBefore(read,restore.Create(OpCodes.Call,Hook(game,mod,"RestoreRoute")));
+  LongBranches(restore);
+
+  foreach(string op in new[]{"Write","Read"}){
+   var wire=body("GeneratedNetworkCode","_"+op+"_Mayday.World.WorldSync");
+   var tail=wire.Body.Instructions.Last();
+   wire.InsertBefore(tail,wire.Create(OpCodes.Ldarg_0));
+   wire.InsertBefore(tail,wire.Create(OpCodes.Call,Hook(game,mod,op+"FlightOptions")));
+  }
+
   // Start and continuous fuel draw. Leave leaks, refuelling and the fixed reserve alone.
-  scale("EngineUnit","ServerTick",rate,new[]{0xef,0x257});
-  scale("AirportEconomy","FuelNeeded",rate,new[]{0x7});
-  scale("FuelRangeModel",".cctor",rate,new[]{0xb7});
-  scale("FuelRangeModel","Ground",rate,new[]{0x58});
-  scale("FuelRangeModel","Reseed",rate,new[]{0});
-  scale("PartWear","LegSeconds",distance,new[]{0x27,0x96,0x9c});
-  scale("BulbBurstTuning","RatePerSecond",rate,new[]{0x1c});
-  scale("LavBulbTuning","get_LitWearPerSecond",rate,new[]{0x24});
+  scale("EngineUnit","ServerTick","Rate",new[]{0xef,0x257});
+  scale("FuelRangeModel",".cctor","Rate",new[]{0xb7});
+  scale("FuelRangeModel","Ground","Rate",new[]{0x58});
+  scale("FuelRangeModel","Reseed","Rate",new[]{0});
+  scale("PartWear","LegSeconds","FaultInterval",new[]{0x27,0x96,0x9c});
+  scale("BulbBurstTuning","RatePerSecond","FaultRate",new[]{0x1c});
+  scale("LavBulbTuning","get_LitWearPerSecond","FaultRate",new[]{0x24});
 
   // Initial and subsequent requests, toilet needs, disruptive behaviour and cabin incidents.
-  scale("Passenger","ServerOnTakeoff",distance,new[]{0x61,0x76});
-  scale("Passenger","RequestInterval",distance,new[]{0x27});
-  scale("Passenger","TickSeated",distance,new[]{0x261});
-  scale("Passenger","TickNeeds",rate,new[]{0x323,0x47e});
-  scale("PassengerDirector","PmInterval",distance,new[]{0x6b});
-  scale("PassengerDirector","SmkInterval",distance,new[]{0x4d});
-  scale("PassengerDirector","PmRoll",distance,new[]{0x41,0x1a3});
-  scale("PassengerDirector","SmkRoll",distance,new[]{0x32});
+  scale("Passenger","ServerOnTakeoff","RequestInterval",new[]{0x61});
+  scale("Passenger","ServerOnTakeoff","EventInterval",new[]{0x76});
+  scale("Passenger","RequestInterval","RequestInterval",new[]{0x27});
+  scale("Passenger","TickSeated","EventInterval",new[]{0x261});
+  scale("Passenger","TickNeeds","RequestRate",new[]{0x323});
+  scale("Passenger","TickNeeds","EventRate",new[]{0x47e});
+  scale("PassengerDirector","PmInterval","EventInterval",new[]{0x6b});
+  scale("PassengerDirector","SmkInterval","EventInterval",new[]{0x4d});
+  scale("PassengerDirector","PmRoll","EventInterval",new[]{0x41,0x1a3});
+  scale("PassengerDirector","SmkRoll","EventInterval",new[]{0x32});
 
   const string dir="FailureDirector";
-  scale(dir,"Interval",distance,new[]{6});
-  scale(dir,"QuietLimit",distance,new[]{0x15});
-  scale(dir,"BeginLeg",distance,new[]{0xfc});
-  scale(dir,"ServerTick",distance,new[]{0xd2,0x119,0x16a});
-  scale(dir,"HalfObserving",distance,new[]{0xc});
-  scale(dir,"TutorialScale",distance,new[]{0x12,0x18,0x1e,0x24});
-  // ETA already reflects real distance. Scale only fixed bounds, fallback draws and repeat gaps.
-  scale(dir,"RollBig",distance,new[]{0x32,0x4e,0x53});
-  scale(dir,"RollWeather",distance,new[]{0x3f,0x5d,0x64,0x69,0x98,0x9f});
-  scale(dir,"NewLegAdded",distance,new[]{0xc0,0xdc,0xe1});
-  scale(dir,"get_AddedGapNow",distance,new[]{0xd});
-  scale(dir,"get_BigBreatherNow",distance,new[]{0xd});
-  scale(dir,"WeatherAgainAfterFire",distance,new[]{0x26});
-  scale(dir,"BigAgainAfterFire",distance,new[]{0x30});
+  var targets=body(dir,"DifficultyLegTargets");
+  foreach(int offset in new[]{0x29,0x4b}){
+   var store=targets.Body.Instructions.Single(i=>i.Offset==offset);
+   var field=(FieldReference)store.Operand;
+   // Both branches target the store, so keep its instruction as the entry point.
+   store.OpCode=OpCodes.Call;
+   store.Operand=Hook(game,mod,"EventCount");
+   targets.InsertAfter(store,targets.Create(OpCodes.Stfld,field));
+  }
+  LongBranches(targets);
+  scale(dir,"Interval","FaultInterval",new[]{6});
+  scale(dir,"QuietLimit","FaultInterval",new[]{0x15});
+  scale(dir,"BeginLeg","FaultInterval",new[]{0xfc});
+  scale(dir,"ServerTick","FaultInterval",new[]{0xd2,0x16a});
+  scale(dir,"ServerTick","EventInterval",new[]{0x119});
+  scale(dir,"HalfObserving","FaultInterval",new[]{0xc});
+  scale(dir,"TutorialScale","FaultInterval",new[]{0x12,0x18,0x1e,0x24});
+  // ETA already includes distance. Only adjust its frequency component.
+  scale(dir,"RollBig","EventDelay",new[]{0x49});
+  scale(dir,"RollWeather","EventDelay",new[]{0x56});
+  scale(dir,"NewLegAdded","EventDelay",new[]{0xd7});
+  scale(dir,"RollBig","EventInterval",new[]{0x32,0x4e,0x53});
+  scale(dir,"RollWeather","EventInterval",new[]{0x3f,0x5d,0x64,0x69,0x98,0x9f});
+  scale(dir,"NewLegAdded","EventInterval",new[]{0xc0,0xdc,0xe1});
+  scale(dir,"get_AddedGapNow","EventInterval",new[]{0xd});
+  scale(dir,"get_BigBreatherNow","EventInterval",new[]{0xd});
+  scale(dir,"WeatherAgainAfterFire","EventInterval",new[]{0x26});
+  scale(dir,"BigAgainAfterFire","EventInterval",new[]{0x30});
   // FirstMoment clamps internally in stock seconds.
-  scale(dir,"FirstLegBegin",rate,new[]{0x30,0x187});
-  scale(dir,"FirstLegBegin",distance,new[]{0x40,0x197});
-  scale("WeatherSystem","FrontServer",distance,new[]{0x42,0x8d,0x15d,0x267});
-  scale("WeatherSystem","LegBirdsTick",rate,new[]{7});
+  scale(dir,"FirstLegBegin","Rate",new[]{0x30,0x187});
+  scale(dir,"FirstLegBegin","EventInterval",new[]{0x40,0x197});
+  scale("WeatherSystem","FrontServer","EventInterval",new[]{0x42,0x8d,0x15d,0x267});
+  scale("WeatherSystem","LegBirdsTick","EventRate",new[]{7});
 
   // Keep the day/night forecast aligned with the slower airborne clock.
-  scale("WorldEnvironment","TypicalFlightSeconds",rate,new[]{0xb});
-  scale("WorldEnvironment","LivePrediction",rate,new[]{0x6b});
-  var clock=body("WorldEnvironment","WantedRate");
+  scale("WorldEnvironment","LivePrediction","Rate",new[]{0x6b});  var clock=body("WorldEnvironment","WantedRate");
   clock.InsertBefore(clock.Body.Instructions.Last(),clock.Create(OpCodes.Call,Hook(game,mod,"FlightClockRate")));
  }
  static void Main(string[] args){
@@ -1152,7 +1250,7 @@ class Install {
  a.Write("ops-build.dll");
  var check=ModuleDefinition.ReadModule("ops-build.dll",opts);
  var topLevel=new[]{
-  "StandRoute","AirportPaving","TakeoffPlanner","MoneyWidget","PassengerDirector",
+  "FailureDirector","VoyageCard","RunLaunchScreen","GameDirector","GeneratedNetworkCode","StandRoute","AirportPaving","TakeoffPlanner","MoneyWidget","PassengerDirector",
   "Loc","CabinLights","CabinLighting","HotWaterMachine","ToiletStation",
   "PlayerSeating","PlayerLook","PlayerAvatar","ServiceDirector","Item",
   "DrinkTrolley","PlayerTumble","PaxGeo","DayInfo","Passenger",
@@ -1174,5 +1272,5 @@ class Install {
   if((i.OpCode.OperandType==OperandType.InlineBrTarget || i.OpCode.OperandType==OperandType.ShortInlineBrTarget) && i.Operand==null)
    throw new Exception(m.FullName);
  }
- if(count!=163)throw new Exception("calls "+count);Console.WriteLine("OK");
+ if(count!=180)throw new Exception("calls "+count);Console.WriteLine("OK");
  }}

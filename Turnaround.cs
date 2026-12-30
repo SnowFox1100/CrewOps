@@ -1,8 +1,28 @@
 ﻿using System;
 // Shared by the simulator patches in Install.cs and the CrewOps timers.
 public static class FlightPace {
- public const float Distance = 2.5f;
+ public static float Duration=1, Faults=1, Requests=1, Events=1;
+ public static float Distance=1;
+ public static float Ticket(int tier) => Duration*(tier==3 ? 2.5f : tier==2 ? 1.5f : 1f);
  public static float Elapsed(float seconds) => seconds / Distance;
+ public static float FaultInterval => Distance/Faults;
+ public static float RequestInterval => Distance/Requests;
+ public static float EventInterval => Distance/Events;
+ public static float Rate => 1/Distance;
+ public static float FaultRate => Faults/Distance;
+ public static float RequestRate => Requests/Distance;
+ public static float EventDelay => 1/Events;
+ public static float EventRate => Events/Distance;
+
+ // One character per completed or booked segment, in eighths of the stock distance.
+ public static string Path="";
+ public static float Segment(int index) => index>0 && index<=Path.Length ? (Path[index-1]-'A')/8f : 1f;
+ public static void Book(int index,int tier){
+  Distance=Ticket(tier);
+  if(index<=0)return;
+  Path=Path.PadRight(index-1,'I').Substring(0,index-1)+(char)('A'+(int)(Distance*8));
+ }
+ public static double RouteLength(double metres,int index) => metres*Segment(index);
 }
 
 public class Turnaround {

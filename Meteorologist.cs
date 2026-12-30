@@ -208,7 +208,7 @@ public static partial class CrewOps
     public static int StepWeather(float dt)
     {
         if (!PaidWeather() || !PlaneTelemetry.Airborne || PlaneTelemetry.Crashed) return 0;
-        weatherSeconds += FlightPace.Elapsed(dt);
+        weatherSeconds += dt * FlightPace.EventRate;
         int i = W.Due(outlook, weatherStarted, weatherSeconds);
         if (i < 0) return 0;
         var wx = WeatherSystem.Instance;
@@ -231,7 +231,7 @@ public static partial class CrewOps
                 if (tornado.ActiveCount == 0)
                 {
                     weatherStarted &= ~(1 << i);
-                    retryTornado = weatherSeconds + FlightPace.Elapsed(5);
+                    retryTornado = weatherSeconds + 5 * FlightPace.EventRate;
                 }
             }
             else wx.Trigger(scheduledWeather);
